@@ -606,3 +606,19 @@ test('Staff can use their own Client Portal but cannot review their own submissi
  for(const [name,payload] of [['review-live-account',{id:account.id,status:'Approved'}],['request-status',{id:request.id,status:'Approved'}],['reply',{id:ticket.id,reply:'Done'}]])
   await assert.rejects(()=>action(name,payload),/Another staff member/);
 });
+
+test('An admin can grant and remove Admin access, including for accounts with client activity',async()=>{
+ await owner();
+ await pg.exec(await readFile(new URL('../supabase/migrations/0018_admin_access.sql',import.meta.url),'utf8'));
+ const id=crypto.randomUUID();
+ await addUser(id,'newadmin@example.com','New Admin');
+ await as(id);
+ await action('account',{label:'Demo',account_type:'demo'});
+ await assert.rejects(()=>action('user-role',{id,role:'admin'}),/Administrator access required/);
+ await as(admin);
+ await assert.rejects(()=>action('user-role',{id:admin,role:'client'}),/Invalid account or role/);
+ for(const [name,payload,role] of [['user-role',{role:'admin'},'admin'],['staff-permissions',{permissions:['client_view']},'back_office'],['user-role',{role:'admin'},'admin'],['user-role',{role:'client'},'client']]){
+  await action(name,{id,...payload});
+  assert.equal((await result('select role from public.aj_profiles where id=$1',[id]))[0].role,role);
+ }
+});
