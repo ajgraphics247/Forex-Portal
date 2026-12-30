@@ -2,32 +2,32 @@
 
 A white-and-blue Forex portal with independent Client, Back Office, and Admin workspaces. There is no public marketing website. Users sign in and register with Supabase Auth, and all portal data is persisted in Supabase PostgreSQL. This replaces the previous local SQLite backend. No real trading or payments are connected.
 
-## Upgrade an existing AJ Portal installation (v2 → v3)
+## Upgrade an existing AJ Portal installation to v5
 
 1. Back up your AJ Portal database before upgrading.
-2. In the existing Supabase project, open SQL Editor and run only the new `supabase/migrations/0002_separate_workspaces.sql` migration. Do not rerun migration 0001 or the admin setup script if you already have a working administrator.
+2. In the existing Supabase project, open SQL Editor. If you already applied migration 0003 for v4, run only `supabase/migrations/0004_admin_workspace_switch.sql`. If you are on v3, run 0003 and then 0004. If you are on v2, run 0002, 0003 and then 0004. Do not rerun earlier migrations or the admin setup script if already applied.
 3. Update the existing GitHub repository with this version’s source files, retaining your existing Vercel environment variables, and redeploy.
-4. Existing clients continue signing in at the root URL. The existing administrator now signs in at `/admin`. Existing accounts and records are preserved.
+4. All users, including existing clients, staff, and the administrator, sign in at the same root URL. The portal automatically selects the correct workspace using the verified database role. Previous /admin and /back-office bookmarks redirect to the root. Existing accounts and records are preserved; v4 Live records remain Live.
 
 ### Three workspaces
 
 | URL | Role | Controls |
 | --- | --- | --- |
-| `/` | Client | Own demo accounts, funding requests, support, signals and profile |
-| `/back-office` | Back Office | Client records, funding request decisions, support replies, demo signals |
-| `/admin` | Administrator | Client/staff account status, Back Office role assignments and audit log |
+| `/` | Client | Live account applications, demo accounts, separate funding and support records, signals and profile |
+| `/` | Back Office | Client records, live application review, funding request/inquiry review, support replies, demo signals |
+| `/` | Administrator | Client/staff account status, Back Office role assignments and audit log |
 
-There is no Admin button or staff workspace selector on the Client dashboard. Each workspace independently verifies the authenticated user's role; database policies enforce the same separation. Admins cannot operate client funding or support, and Back Office staff cannot grant roles or manage account status. The audit log starts recording staff/admin operations after this migration.
+There is one sign-in page and one portal URL for all roles. There is no Admin button or staff workspace selector on the Client dashboard. The administrator can use **Switch to Back Office** and **Switch to Admin** in the sidebar without signing out or changing the URL. The administrator retains their identity, with separate operational and administrative API controls. Regular Back Office staff cannot enter Admin or grant roles/manage account access. Clients see only their own workspace and records. The audit log records staff/admin operations from migration 0002 onward, including live application reviews after 0003. Migration 0004 records both the actual actor role and the operational workspace in the audit log, including Admin-performed Back Office actions.
 
 ## 1. Create your Supabase project (new installation)
 
 1. Sign in at https://supabase.com/dashboard and create a dedicated project for AJ Portal.
 2. Open **SQL Editor → New query**.
-3. Open the included file `supabase/migrations/0001_aj_portal.sql`. Copy its complete contents into the editor and click **Run** once. Next run `supabase/migrations/0002_separate_workspaces.sql` once in a new SQL query.
+3. Open the included file `supabase/migrations/0001_aj_portal.sql`. Copy its complete contents into the editor and click **Run** once. Next run `supabase/migrations/0002_separate_workspaces.sql`, then `supabase/migrations/0003_live_accounts.sql`, then `supabase/migrations/0004_admin_workspace_switch.sql`, each once in a new SQL query.
 4. In the project's **Connect** dialog or **Settings → API Keys**, copy the Project URL and **publishable** key (or the legacy anon key). Do not use secret or service_role keys. The app does not need elevated database credentials.
 5. Under Authentication, enable email/password sign-ups and email confirmation. Supabase Auth creates each ordinary client profile automatically through the included database trigger.
 
-The first migration creates five namespaced tables (`aj_profiles`, `aj_accounts`, `aj_requests`, `aj_tickets`, and `aj_signals`), indexes, role checks, RLS policies, and a constrained RPC. It does not alter or delete unrelated data. The second migration adds Back Office roles, role-specific access policies and the audit log. Both migrations are intended to be run once and are transactional, so do not blindly rerun it on an already initialized project. The earlier SQLite demo dataset is not automatically migrated.
+The first migration creates five namespaced tables (`aj_profiles`, `aj_accounts`, `aj_requests`, `aj_tickets`, and `aj_signals`), indexes, role checks, RLS policies, and a constrained RPC. It does not alter or delete unrelated data. The second migration adds Back Office roles, role-specific access policies and the audit log. The third migration adds separate Live and Demo account types and preserves existing Demo records. The fourth migration adds Admin-only workspace switching and audit workspace tracking, preserving existing records. All migrations are transactional and intended to be run once; do not rerun previously applied migrations. The earlier SQLite demo dataset is not automatically migrated.
 
 ## 2. Upload the source to GitHub
 
@@ -86,14 +86,23 @@ After Vercel gives you a deployment URL, open the Supabase project's Authenticat
 3. Open Supabase's SQL Editor, then open the included `supabase/admin-setup.sql`.
 4. Run the first SELECT statement, identify your exact confirmed email and copy its UUID.
 5. Replace the all-zero UUID inside the UPDATE statement with your verified user's UUID, then run only that UPDATE statement. It will return your role if successful. The migration currently allows one administrator.
-6. Sign out and open `https://YOUR-DEPLOYMENT/admin` to sign in as administrator. The role is validated inside the database, not selected on a registration form.
+6. Sign out and sign in again at your existing portal URL. The Admin workspace opens automatically. The role is validated inside the database, not selected on a registration form.
 
 ## 6. Provision Back Office staff
 
 1. Register a dedicated staff email via the normal Client registration screen; confirm its email. Do not create trading accounts, funding requests or support tickets under that identity.
-2. Sign in at `/admin` as the administrator.
+2. Sign in at the shared portal URL as the administrator.
 3. Open **Back Office access**, find the verified staff account, click **Grant Back Office access** and confirm.
-4. The staff member signs in at `/back-office` with their own credentials. They no longer have Client access. Admin may remove staff access or suspend/reactivate accounts. Use dedicated staff identities; do not reuse a customer's account.
+4. The staff member signs in at the exact same portal URL with their own credentials; the Back Office workspace opens automatically. They no longer have Client access. Admin may remove staff access or suspend/reactivate accounts. Use dedicated staff identities; do not reuse a customer's account.
+
+## 7. Live Account workflow
+
+- Clients use the **Live Account / Demo mode** selector in the top bar. A single sign-in can access both account types; their accounts, funding records, and support tickets are separated by type.
+- In Demo mode, clients still create $10,000 virtual accounts and submit simulated funding requests.
+- In Live Account mode, an email-confirmed client may submit a named live account application. It starts Pending with a zero balance. Back Office → All accounts can filter Live accounts and mark the application Reviewed or Rejected. Reviewed is an administrative review status, **not** an activated brokerage account.
+- After review, the client can submit deposit/withdrawal inquiries with an amount. Back Office can mark them Reviewed or Rejected, never Approved or paid. The database prevents any nonzero live balances or completed live payment states.
+- All market prices and signals are sample content. Identity verification, affiliate commissions, real funding, trade execution and live pricing remain disconnected. Do not collect financial details or identity documents before approved integrations are in place.
+- The administrator can switch to Back Office for live account/funding operations, then switch to Admin for access control and audit. Back Office staff cannot enter Admin.
 
 ## Local development
 
@@ -104,13 +113,13 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. Use a development Supabase project to avoid accidentally modifying a production database. `npm test` executes the access-control SQL in an isolated PostgreSQL-compatible PGlite database with mocked Supabase identity functions; it does not connect to your project. `npm run build` builds the Next.js application without requiring real credentials. After building, `npm run test:route` exercises the Next.js HTTP routes and SDK cookie integration against a local mock Auth/Data API. To test the actual service, configure a Supabase development project and exercise registration, email confirmation, and sign-in and permissions for all three roles.
+Open http://localhost:3000. Use a development Supabase project to avoid accidentally modifying a production database. `npm test` executes the access-control SQL in an isolated PostgreSQL-compatible PGlite database with mocked Supabase identity functions; it does not connect to your project. `npm run build` builds the Next.js application without requiring real credentials. After building, `npm run test:route` exercises the Next.js HTTP routes and SDK cookie integration against a local mock Auth/Data API. To test the actual service, configure a Supabase development project and exercise registration, email confirmation, and same-URL sign-in and permissions for all three roles, including Admin switching workspaces without signing out.
 
 ## Features / limits
 
 - Registration, email confirmation, login, logout, client accounts, virtual USD balances, funding requests, support and profile editing.
 - Supabase manages authentication, session rotation and password storage. Session cookies are HTTP-only. Verified server identity and RLS enforce per-user access; role-restricted RPC operations check the acting user.
-- Database permission tests cover migration preservation, anonymous denial, user isolation, role escalation denial, role assignment/revocation, demo funding approvals, support, audit access and suspension.
+- Database permission tests cover migration preservation, anonymous denial, user isolation, role escalation denial, role assignment/revocation, demo funding approvals, live application review, live inquiry status and balance restrictions, support, audit access and suspension.
 - Signals, prices and charts are demonstration examples. There are no real money transfers, actual trading, MT4/MT5 connection, commissions, live KYC or real financial advice.
 - Password-reset email UI and live trading/payments remain future work. For production, complete email delivery, abuse protection, monitoring, security review, backups, and applicable financial regulatory obligations.
 - The current dashboard loads up to 5,000 rows per record list (and 100 recent signals); add server-side pagination before a larger production rollout.
