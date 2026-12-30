@@ -16,9 +16,9 @@ const emailOf=v=>text(v,254).toLowerCase();
 const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const validPassword=v=>typeof v==='string'&&v.length>=12&&v.length<=128;
 const workspaceRoles={client:'client','back-office':'back_office',admin:'admin'};
-const workspaceActions={client:new Set(['profile','account','request','ticket','notifications-read']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client','verify-registration']),admin:new Set(['profile','admin-access','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','payment-methods','payment-method-add','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry'])};
+const workspaceActions={client:new Set(['profile','account','request','ticket','notifications-read']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client','verify-registration','review-registration']),admin:new Set(['profile','admin-access','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','payment-methods','payment-method-add','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry'])};
 // Default to the role returned by the verified database profile; explicit legacy requests still enforce exact role.
-const capabilityForAction={'request-status':'funding_review','review-live-account':'account_review','review-kyc':'kyc_review','reply':'support_manage','signal':'signals_manage','delete-signal':'signals_manage','staff-create-account':'account_create','invite-client':'client_create','verify-registration':'registration_review'};
+const capabilityForAction={'request-status':'funding_review','review-live-account':'account_review','review-kyc':'kyc_review','reply':'support_manage','signal':'signals_manage','delete-signal':'signals_manage','staff-create-account':'account_create','invite-client':'client_create','verify-registration':'registration_review','review-registration':'registration_review'};
 const workspaceOf=request=>new URL(request.url).searchParams.get('workspace')||'auto';
 const workspaceAllowed=workspace=>workspace==='auto'||Object.hasOwn(workspaceRoles,workspace);
 const resolvedWorkspace=(requested,role)=>{
@@ -54,7 +54,7 @@ async function verifiedUser(supabase){
  return data.user;
 }
 async function query(q){const {data,error}=await q;if(error)throw error;return data}
-async function getProfile(s,userId){return query(s.from('aj_profiles').select('id,email,name,country,role,status,created,invite_pending,registration_source,registration_status,email_verified,registration_verified_at').eq('id',userId).maybeSingle())}
+async function getProfile(s,userId){return query(s.from('aj_profiles').select('id,email,name,country,role,status,created,invite_pending,registration_source,registration_status,email_verified,registration_verified_at,registration_rejection_reason,registration_reviewed_at').eq('id',userId).maybeSingle())}
 // Explicit new columns make stale schemas fail closed instead of treating live applications as demo.
 async function getPermissions(s){
  const perms=await query(s.rpc('aj_my_permissions'));
@@ -255,6 +255,16 @@ export async function POST(request){
    const access=await getAdminAccess(s);
    const needed=action==='save-integration'?[data.category]:adminSections[action];
    if(action==='admin-access'?!access.full:!needed?.some(k=>access.sections.includes(k)))return json({error:'Your Admin access does not include this section.'},403);
+  }
+  if(action==='review-registration'){
+   const {id,status,expectedStatus}=data;
+   const reason=typeof data.reason==='string'?data.reason.trim():'';
+   if(typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))return json({error:'Choose a registered client.'},400);
+   if(!['Approved','Rejected'].includes(status)||!['Pending','Rejected'].includes(expectedStatus)||(status==='Rejected'&&expectedStatus!=='Pending'))return json({error:'Choose a valid registration decision.'},400);
+   if(status==='Rejected'&&(!reason||Array.from(reason).length>500))return json({error:'Enter a rejection reason (1–500 characters).'},400);
+   const {error}=await s.rpc('aj_review_registration',{p_target:id,p_status:status,p_reason:status==='Rejected'?reason:null,p_expected_status:expectedStatus});
+   if(error){if(error.code==='P0001')return json({error:error.message},400);throw error;}
+   return json({ok:true});
   }
   if(action==='verify-registration'){
    if(typeof data.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.id))return json({error:'Choose a registered client.'},400);

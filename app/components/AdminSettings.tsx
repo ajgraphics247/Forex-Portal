@@ -4,7 +4,7 @@ import './admin-settings.css';
 import {Mail,Save,ShieldCheck,LockKeyhole,Server,Info,Plus} from 'lucide-react';
 type Row=Record<string,any>;
 export const staffPermissions=[
- {key:'registration_review',label:'Registration verification',desc:'Verify email-confirmed self-registered clients before KYC upload.'},
+ {key:'registration_review',label:'Registration verification',desc:'Approve or reject self-registered clients before KYC upload.'},
  {key:'client_view',label:'Client directory & preview',desc:'Read client profiles, accounts, wallets, tickets and KYC status (no document files).'},
  {key:'client_create',label:'Create clients',desc:'Invite a new client with their own email and password setup.'},
  {key:'account_create',label:'Create trading accounts',desc:'Link new Live applications or Demo accounts to an existing client.'},

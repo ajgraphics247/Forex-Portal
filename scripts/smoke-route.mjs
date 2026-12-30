@@ -14,7 +14,7 @@ const accounts=[],fundingRequests=[],documents=[],files=new Map();let switchMigr
 const noticeId='00000000-0000-4000-8000-000000000083';
 let notificationRows=[{id:noticeId,event_type:'demo_deposit_approved',title:'Demo deposit approved',message:'Your virtual deposit has been approved.',read_at:null,created:'2026-12-30T00:00:00Z'}];
 const allPermissions=['client_view','client_create','account_create','account_review','kyc_review','funding_review','support_manage','signals_manage','registration_review'];
-let staffPermissions=[...allPermissions],inviteCalls=0,verifiedRegistration=null;
+let staffPermissions=[...allPermissions],inviteCalls=0,verifiedRegistration=null,registrationDecision=null;
 const allSections=['user_management','staff_access','email_templates','email_outbox','platform','mail_server','payments','analytics','audit_log'];
 let adminAccess={full:true,sections:allSections},adminGrant=null;
 const invitedId='00000000-0000-4000-8000-000000000020';
@@ -64,6 +64,7 @@ const mock=createServer(async(req,r)=>{
   if(u.pathname==='/rest/v1/rpc/aj_mark_notifications_read'){notificationRows=notificationRows.map(n=>body.p_all||n.id===body.p_id?{...n,read_at:new Date().toISOString()}:n);return res(r,null);}
   if(u.pathname==='/rest/v1/rpc/aj_my_permissions')return res(r,profile.role==='admin'?allPermissions:profile.role==='back_office'?staffPermissions:[]);
   if(u.pathname==='/rest/v1/rpc/aj_client_kyc_statuses')return res(r,[{user_id:uid,status:'Pending'}]);
+  if(u.pathname==='/rest/v1/rpc/aj_review_registration'){registrationDecision=body;return res(r,null);}
   if(u.pathname==='/rest/v1/rpc/aj_verify_registration'){verifiedRegistration=body.p_target;return res(r,null);}
   if(u.pathname==='/rest/v1/rpc/aj_complete_invite'){profile.invite_pending=false;return res(r,null);}
   if(u.pathname==='/rest/v1/aj_staff_permissions')return res(r,[]);
@@ -165,7 +166,11 @@ try{
  assert.equal((await upload()).status,403);
  assert.equal((await call('GET',undefined,'auto')).data.profile.registration_status,'Pending');
  assert.equal((await call('POST',{action:'verify-registration',id:uid},'auto')).status,403);
- profile.registration_status='Verified';
+ profile.registration_status='Rejected';profile.registration_rejection_reason='Please correct your name.';
+ assert.equal((await upload()).status,403);
+ assert.equal((await call('GET',undefined,'auto')).data.profile.registration_rejection_reason,'Please correct your name.');
+ assert.equal((await call('POST',{action:'review-registration',id:uid,status:'Rejected',expectedStatus:'Pending',reason:'Invalid'},'auto')).status,403);
+ profile.registration_status='Verified';profile.registration_rejection_reason=null;
  assert.equal((await upload('not a pdf')).status,415);
  assert.equal((await upload('%PDF-1.4','application/pdf','false')).status,400);
  const submitted=await upload();assert.equal(submitted.status,201,await submitted.text());
@@ -209,7 +214,16 @@ try{
  const registrations=await call('GET',undefined,'auto');assert.equal(registrations.status,200);assert.equal(registrations.data.backOffice.kycDocuments.length,0);
  assert.equal((await call('POST',{action:'verify-registration',id:'invalid'},'auto')).status,400);
  assert.equal((await call('POST',{action:'verify-registration',id:invitedId},'auto')).status,200);assert.equal(verifiedRegistration,invitedId);
+ const rejection={action:'review-registration',id:invitedId,status:'Rejected',expectedStatus:'Pending',reason:' Please correct your name. '};
+ assert.equal((await call('POST',{...rejection,reason:'   '},'auto')).status,400);
+ assert.equal((await call('POST',{...rejection,reason:'x'.repeat(501)},'auto')).status,400);
+ assert.equal((await call('POST',{...rejection,expectedStatus:'Rejected'},'auto')).status,400);
+ assert.equal((await call('POST',rejection,'auto')).status,200);
+ assert.deepEqual(registrationDecision,{p_target:invitedId,p_status:'Rejected',p_reason:'Please correct your name.',p_expected_status:'Pending'});
+ assert.equal((await call('POST',{...rejection,status:'Approved',expectedStatus:'Rejected'},'auto')).status,200);
+ assert.deepEqual(registrationDecision,{p_target:invitedId,p_status:'Approved',p_reason:null,p_expected_status:'Rejected'});
  staffPermissions=['client_view'];
+ assert.equal((await call('POST',rejection,'auto')).status,403);
  assert.equal((await call('POST',{action:'verify-registration',id:invitedId},'auto')).status,403);
  const preview=await call('GET',undefined,'auto');assert.equal(preview.status,200);assert.deepEqual(preview.data.permissions,['client_view']);assert.ok(preview.data.backOffice.accounts.length);assert.equal(preview.data.backOffice.kycDocuments.length,0);assert.equal((await fetch(base+'/api/kyc?document='+docId+'&workspace=back-office',{headers:authHeaders()})).status,403);
  assert.equal((await fetch(base+'/api/kyc?document='+docId,{headers:authHeaders()})).status,200);
