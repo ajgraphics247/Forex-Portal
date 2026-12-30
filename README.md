@@ -6,12 +6,11 @@ A white-and-blue Forex portal with independent Client, Back Office, and Admin wo
 
 Run `supabase/migrations/0016_rejection_reasons.sql` once in the Supabase SQL Editor after 0015, then deploy. Rejecting a live application or funding request now requires a comment, which the client sees under the Rejected status.
 
-## Version 10.7 — Funding methods, free SMTP preset and page restore
+## Version 10.7 — Funding methods and page restore
 
 If migrations through 0014 are installed, run only `supabase/migrations/0015_payment_methods.sql` once in the Supabase SQL Editor, then deploy this release. For earlier versions, install missing migrations in numeric order first. Reload any open portal tabs. Old requests retain their original data with a blank method.
 
 - Admin → Payment integration lets you enable deposits and withdrawals independently for bank transfer, Visa / Mastercard, Skrill, Neteller and USDT (TRC20). Save methods separately from provider settings. The Wallet offers enabled choices only. Demo requests are simulated. Live inquiries still require an approved account and KYC. No gateway, card data collection or funds transfer is enabled.
-- Admin → Mail server → Brevo — Free plan selects smtp-relay.brevo.com and port 587 with STARTTLS. Use your own verified sender, Brevo SMTP login and SMTP key. For a new setup, save, test, then enable automatic delivery. Existing SMTP settings stay in place until saved. The free plan allows up to 300 emails per day across your Brevo account. See the mail setup section for server environment variables.
 - Refresh restores the authorized workspace, navigation page and client mode in the same browser tab. Signing out clears that selection. Form drafts, dialogs and unsaved settings are discarded on refresh.
 
 ## Version 10.6 — Email template categories
