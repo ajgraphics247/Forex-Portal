@@ -6,8 +6,11 @@ const text=(v,max)=>typeof v==='string'?v.trim().slice(0,max):'';
 const emailOf=v=>text(v,254).toLowerCase();
 const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const validPassword=v=>typeof v==='string'&&v.length>=12&&v.length<=128;
-const actions=new Set(['profile','account','request','ticket','user-status','request-status','reply','signal','delete-signal']);
-const adminActions=new Set(['user-status','request-status','reply','signal','delete-signal']);
+const workspaceRoles={client:'client','back-office':'back_office',admin:'admin'};
+const workspaceActions={client:new Set(['profile','account','request','ticket']),'back-office':new Set(['profile','request-status','reply','signal','delete-signal']),admin:new Set(['profile','user-status','user-role'])};
+const workspaceOf=request=>new URL(request.url).searchParams.get('workspace')||'client';
+const workspaceAllowed=workspace=>Object.hasOwn(workspaceRoles,workspace);
+const wrongWorkspace=()=>json({error:'This account is not authorized for this workspace.',wrongWorkspace:true},403);
 function fail(e){if(e instanceof SetupError)return json({error:e.message,setupRequired:true},503);console.error('AJ Portal backend error:',e?.code||e?.name||'unknown');return json({error:'Portal data is temporarily unavailable. Check your Supabase project and run the included database migration.'},500)}
 async function verifiedUser(supabase){
  const {data,error}=await supabase.auth.getUser();
@@ -30,28 +33,38 @@ async function listAll(queryFactory, maxRows=5000){
 }
 export async function GET(request){
  try {
+  const workspace=workspaceOf(request);
+  if(!workspaceAllowed(workspace))return json({error:'Invalid workspace.'},400);
   const s=await supabaseServer(request), identity=await verifiedUser(s);
   if(!identity)return json({identity:null,profile:null});
   const profile=await getProfile(s,identity.id);
-  if(!profile)return json({error:'Your profile was not found. Ask the administrator to apply the AJ Portal database migration.'},409);
+  if(!profile)return json({error:'Your profile was not found. Ask the administrator to apply the AJ Portal database migrations.'},409);
+  if(profile.role!==workspaceRoles[workspace])return wrongWorkspace();
   if(profile.status!=='active')return json({profile,suspended:true});
-  const [accounts,requests,tickets,signals]=await Promise.all([
-   listAll(()=>order(s,'aj_accounts').eq('user_id',profile.id)),
-   listAll(()=>order(s,'aj_requests').eq('user_id',profile.id)),
-   listAll(()=>order(s,'aj_tickets').eq('user_id',profile.id)),
-   query(order(s,'aj_signals').limit(100))
-  ]);
-  const result={identity:{email:profile.email,name:profile.name},profile,accounts,requests,tickets,signals};
-  if(profile.role==='admin'){
-   const [users,allAccounts,allRequests,allTickets]=await Promise.all([
-    listAll(()=>order(s,'aj_profiles')),listAll(()=>order(s,'aj_accounts')),
-    listAll(()=>order(s,'aj_requests')),listAll(()=>order(s,'aj_tickets'))
+  const result={identity:{email:profile.email,name:profile.name},profile};
+  if(workspace==='client'){
+   const [accounts,requests,tickets,signals]=await Promise.all([
+    listAll(()=>order(s,'aj_accounts').eq('user_id',profile.id)),
+    listAll(()=>order(s,'aj_requests').eq('user_id',profile.id)),
+    listAll(()=>order(s,'aj_tickets').eq('user_id',profile.id)),
+    query(order(s,'aj_signals').limit(100))
+   ]);
+   return json({...result,accounts,requests,tickets,signals});
+  }
+  if(workspace==='back-office'){
+   const [users,accounts,requests,tickets,signals]=await Promise.all([
+    listAll(()=>order(s,'aj_profiles').eq('role','client')),listAll(()=>order(s,'aj_accounts')),
+    listAll(()=>order(s,'aj_requests')),listAll(()=>order(s,'aj_tickets')),
+    query(order(s,'aj_signals').limit(100))
    ]);
    const map=new Map(users.map(u=>[u.id,u]));
    const names=rows=>rows.map(r=>({...r,name:map.get(r.user_id)?.name||'Client',email:map.get(r.user_id)?.email||''}));
-   result.admin={users,accounts:names(allAccounts),requests:names(allRequests),tickets:names(allTickets)};
+   return json({...result,signals,backOffice:{users,accounts:names(accounts),requests:names(requests),tickets:names(tickets)}});
   }
-  return json(result);
+  const [users,audit]=await Promise.all([
+   listAll(()=>order(s,'aj_profiles')),query(order(s,'aj_audit_log').limit(250))
+  ]);
+  return json({...result,admin:{users,audit}});
  } catch(e){return fail(e)}
 }
 export async function POST(request){
@@ -63,12 +76,15 @@ export async function POST(request){
   const raw=await request.text();if(raw.length>16384)return json({error:'Request is too large.'},413);
   let data;try{data=JSON.parse(raw)}catch{return json({error:'Invalid JSON.'},400)}
   if(!data||typeof data!=='object'||Array.isArray(data))return json({error:'Invalid request.'},400);
+  const workspace=workspaceOf(request);
+  if(!workspaceAllowed(workspace))return json({error:'Invalid workspace.'},400);
   const action=text(data.action,80),s=await supabaseServer(request);
   if(action==='logout'){
    const {error}=await s.auth.signOut({scope:'local'});if(error&&error.code!=='session_not_found')return json({error:'Sign out failed. Please try again.'},400);
    return json({ok:true});
   }
   if(action==='register'){
+   if(workspace!=='client')return json({error:'Staff accounts must be provisioned by the administrator.'},403);
    const name=text(data.name,80),country=text(data.country,80),email=emailOf(data.email),password=data.password;
    if(name.length<2||!country||!validEmail(email)||!validPassword(password)||data.confirmPassword!==password||data.agree!==true)return json({error:'Enter valid details, match both passwords (12–128 characters), and accept the demo notice.'},400);
    const {data:registered,error}=await s.auth.signUp({email,password,options:{data:{name,country},emailRedirectTo:originFor(request)+'/auth/callback'}});
@@ -82,14 +98,15 @@ export async function POST(request){
    if(error)return json({error:error.code==='email_not_confirmed'?'Please confirm your email before signing in.':error.status===429?'Too many attempts. Try again later.':'Incorrect email or password, or account unavailable.'},error.status===429?429:401);
    const profile=await getProfile(s,logged.user.id);
    if(!profile||profile.status!=='active'){await s.auth.signOut({scope:'local'});return json({error:profile?'This account has been suspended.':'Your profile is missing; please contact the portal administrator.'},403)}
+   if(profile.role!==workspaceRoles[workspace]){await s.auth.signOut({scope:'local'});return wrongWorkspace()}
    return json({ok:true});
   }
   const identity=await verifiedUser(s);
   if(!identity)return json({error:'Please sign in first.'},401);
   const profile=await getProfile(s,identity.id);
-  if(!profile||profile.status!=='active')return json({error:'Active client account required.'},403);
-  if(!actions.has(action))return json({error:'Unknown action.'},400);
-  if(adminActions.has(action)&&profile.role!=='admin')return json({error:'Administrator access required.'},403);
+  if(!profile||profile.status!=='active')return json({error:'Active portal account required.'},403);
+  if(profile.role!==workspaceRoles[workspace])return wrongWorkspace();
+  if(!workspaceActions[workspace].has(action))return json({error:'This operation is not permitted in this workspace.'},403);
   const payload={...data};delete payload.action;
   const {error}=await s.rpc('aj_portal_action',{p_action:action,p_payload:payload});
   if(error){if(error.code==='P0001')return json({error:error.message},400);throw error;}

@@ -22,7 +22,7 @@ const mock=createServer(async(req,r)=>{
   if(req.headers.authorization!=='Bearer '+jwt)return res(r,{code:'42501',message:'Not authenticated'},403);
   if(u.pathname==='/rest/v1/aj_profiles')return res(r,[profile]);
   if(u.pathname==='/rest/v1/aj_accounts')return res(r,accounts);
-  if(['/rest/v1/aj_requests','/rest/v1/aj_tickets','/rest/v1/aj_signals'].includes(u.pathname))return res(r,[]);
+  if(['/rest/v1/aj_requests','/rest/v1/aj_tickets','/rest/v1/aj_signals','/rest/v1/aj_audit_log'].includes(u.pathname))return res(r,[]);
   if(u.pathname==='/rest/v1/rpc/aj_portal_action'){if(body.p_action==='account')accounts.push({id:'mock-account',user_id:uid,label:body.p_payload.label,balance:1000000,currency:'USD',created:user.created_at});return res(r,null);}
  }
  res(r,{msg:'Unhandled mock endpoint'},404);
@@ -36,11 +36,16 @@ const next=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--
 let log='';next.stdout.on('data',b=>log+=b);next.stderr.on('data',b=>log+=b);
 let cookies=new Map();
 function capture(response){for(const c of response.headers.getSetCookie()){const pair=c.split(';')[0];const i=pair.indexOf('=');const k=pair.slice(0,i),v=pair.slice(i+1);if(v)cookies.set(k,v);else cookies.delete(k);}}
-async function call(method,body){const r=await fetch(base+'/api/portal',{method,headers:{Origin:base,'Content-Type':'application/json',Cookie:[...cookies].map(([k,v])=>k+'='+v).join('; ')},body:body?JSON.stringify(body):undefined});capture(r);return {status:r.status,data:await r.json(),headers:r.headers}}
+async function call(method,body,workspace='client'){const r=await fetch(base+'/api/portal?workspace='+workspace,{method,headers:{Origin:base,'Content-Type':'application/json',Cookie:[...cookies].map(([k,v])=>k+'='+v).join('; ')},body:body?JSON.stringify(body):undefined});capture(r);return {status:r.status,data:await r.json(),headers:r.headers}}
 try{
  let ready=false;
  for(let i=0;i<30;i++){try{await fetch(base+'/');ready=true;break}catch{await sleep(500)}}
  if(!ready)throw Error('Next server did not start: '+log);
+ for(const route of ['/','/back-office','/admin'])assert.equal((await fetch(base+route)).status,200);
+ for(const workspace of ['back-office','admin']){
+  assert.equal((await call('GET',undefined,workspace)).data.profile,null);
+  assert.equal((await call('POST',{action:'register'},workspace)).status,403);
+ }
  const anon=await call('GET');assert.equal(anon.status,200);assert.equal(anon.data.profile,null);
  const blocked=await call('POST',{action:'account',label:'No'});assert.equal(blocked.status,401);
  const registration=await call('POST',{action:'register',name:'Test Client',email:user.email,password:'Fake-test-1234!',confirmPassword:'Fake-test-1234!',country:'Pakistan',agree:true});
@@ -55,6 +60,27 @@ try{
  const created=await call('POST',{action:'account',label:'Practice'});assert.equal(created.status,200,JSON.stringify(created.data));
  const detail=await call('GET');assert.equal(detail.data.accounts[0].balance,1000000);
  const adminDenied=await call('POST',{action:'signal',symbol:'EUR/USD',direction:'Watch',note:'Demo'});assert.equal(adminDenied.status,403);
- const logout=await call('POST',{action:'logout'});assert.equal(logout.status,200,JSON.stringify(logout.data));assert.equal((await call('GET')).data.profile,null);
- console.log('PASS: Next.js HTTP routes, confirmation-required signup, token confirmation, Supabase SDK cookie sign-in, client read/RPC, role check and sign-out (mock service).');
+ assert.equal(signed.data.backOffice,undefined);
+ for(const workspace of ['back-office','admin']){
+  const denied=await call('GET',undefined,workspace);assert.equal(denied.status,403);assert.equal(denied.data.wrongWorkspace,true);assert.equal(denied.data.profile,undefined);
+  assert.equal((await call('POST',{action:'user-role'},workspace)).status,403);
+ }
+ profile.role='back_office';
+ assert.equal((await call('GET')).status,403);
+ const staff=await call('GET',undefined,'back-office');assert.equal(staff.status,200,JSON.stringify(staff.data));assert.ok(staff.data.backOffice);assert.equal(staff.data.admin,undefined);
+ assert.equal((await call('GET',undefined,'admin')).status,403);
+ assert.equal((await call('POST',{action:'user-role'},'back-office')).status,403);
+ assert.equal((await call('POST',{action:'signal'},'back-office')).status,200);
+ profile.role='admin';
+ assert.equal((await call('GET')).status,403);
+ assert.equal((await call('GET',undefined,'back-office')).status,403);
+ const admin=await call('GET',undefined,'admin');assert.equal(admin.status,200,JSON.stringify(admin.data));assert.ok(admin.data.admin);assert.equal(admin.data.backOffice,undefined);assert.equal(admin.data.accounts,undefined);
+ assert.equal((await call('POST',{action:'signal'},'admin')).status,403);
+ assert.equal((await call('POST',{action:'user-role'},'admin')).status,200);
+ const wrongLogin=await call('POST',{action:'login',email:user.email,password:'Fake-test-1234!'},'client');
+ assert.equal(wrongLogin.status,403);assert.equal(wrongLogin.data.wrongWorkspace,true);
+ const adminLogin=await call('POST',{action:'login',email:user.email,password:'Fake-test-1234!'},'admin');
+ assert.equal(adminLogin.status,200,JSON.stringify(adminLogin.data));
+ const logout=await call('POST',{action:'logout'},'admin');assert.equal(logout.status,200,JSON.stringify(logout.data));assert.equal((await call('GET')).data.profile,null);
+ console.log('PASS: Next.js HTTP routes, confirmation-required signup, token confirmation, Supabase SDK cookie sign-in, client read/RPC, three-workspace role isolation, wrong-workspace sign-in denial and sign-out (mock service).');
 }catch(e){console.error(log);throw e;}finally{next.kill();await new Promise(r=>mock.close(r));}
