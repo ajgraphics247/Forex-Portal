@@ -77,10 +77,7 @@ export function IBQueue({rows,busy,onReview,clientName}:{clientName:(id:string,n
  </Panel>
  {opened&&<div className="modal-backdrop" onClick={()=>setOpenId('')}><div className="modal" role="dialog" aria-modal="true" aria-label={'IB application from '+opened.name} onClick={e=>e.stopPropagation()}>
   <div className="panel-head"><h2>IB application</h2><button type="button" className="tiny" autoFocus onClick={()=>setOpenId('')}>Close</button></div>
-  <p><b>{opened.name}</b><small className="block muted">{opened.email}</small><small className="block muted">{opened.country}</small></p>
-  <p className="muted">Submitted {String(opened.created||'').slice(0,10)} <Badge value={opened.status}/></p>
   <p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{opened.plan}</p>
-  {opened.reason&&<p className="ref-reason">Rejection reason: {opened.reason}</p>}
  </div></div>}
  </div>
 }
