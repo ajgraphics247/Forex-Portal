@@ -228,3 +228,5 @@ body:has(.variable-picker[open]) {overflow:hidden}
   .payment-head .btn, .payment-page .settings-form .btn { width: 100%; justify-content: center; align-self: stretch; }
   .payment-row .btn { flex: 1 1 100%; }
 }
+.permission-all { display: flex; align-items: center; gap: 10px; font-size: 13px; cursor: pointer; }
+.permission-all input { width: 16px; height: 16px; margin: 0; flex: none; }

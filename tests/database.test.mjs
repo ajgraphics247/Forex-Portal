@@ -634,3 +634,20 @@ test('Only an admin can add a payment method, once per name',async()=>{
  const row=(await result("select * from public.aj_payment_methods where label='Easypaisa'"))[0];
  assert.equal(row.position,6);assert.equal(row.withdrawal_enabled,false);
 });
+
+test('A limited admin can only use the selected sections',async()=>{
+ await owner();
+ await pg.exec(await readFile(new URL('../supabase/migrations/0020_admin_sections.sql',import.meta.url),'utf8'));
+ const id=crypto.randomUUID(),other=crypto.randomUUID();
+ await addUser(id,'limited@example.com','Limited Admin');await addUser(other,'other@example.com','Other Client');
+ await as(admin);
+ await result("select public.aj_set_admin_access($1,array['user_management','staff_access'],array['client_view'])",[id]);
+ await as(id);
+ assert.deepEqual((await result('select public.aj_my_permissions() p'))[0].p,['client_view']);
+ assert.equal((await result('select * from public.aj_audit_log')).length,0);
+ await assert.rejects(()=>result("select public.aj_add_method($1::jsonb)",[JSON.stringify({name:'Blocked',deposit_enabled:true,withdrawal_enabled:true})]),/does not include/);
+ await assert.rejects(()=>action('user-role',{id:other,role:'admin'}),/full admin/);
+ await assert.rejects(()=>action('user-role',{id:admin,role:'client'}),/full admin/);
+ await assert.rejects(()=>result("select public.aj_set_admin_access($1,array['payments'],array[]::text[])",[other]),/full admin/);
+ await action('user-status',{id:other,status:'suspended'});
+});

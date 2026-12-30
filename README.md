@@ -2,6 +2,10 @@
 
 A white-and-blue Forex portal with independent Client, Back Office, and Admin workspaces. There is no public marketing website. Users sign in and register with Supabase Auth, and all portal data is persisted in Supabase PostgreSQL. This replaces the previous local SQLite backend. No real trading or payments are connected. Platform, payment and analytics integrations are saved configuration only. V9 sends transactional emails over SMTP once configured and explicitly enabled.
 
+## Version 10.12 — Selectable Admin access
+
+Run `supabase/migrations/0020_admin_sections.sql` once after 0019, then deploy. Staff access now lists Admin controls and Back Office controls separately, each with Select all. Existing admins keep full access. Only a full admin can give, edit or remove Admin access.
+
 ## Version 10.11 — Add payment methods
 
 Run `supabase/migrations/0019_add_payment_method.sql` once after 0018, then deploy. Admin → Payment integration has a New Payment button. New methods appear in the client Wallet when enabled. The page now adapts to phone screens.

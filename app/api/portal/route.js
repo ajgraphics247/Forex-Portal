@@ -16,7 +16,7 @@ const emailOf=v=>text(v,254).toLowerCase();
 const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const validPassword=v=>typeof v==='string'&&v.length>=12&&v.length<=128;
 const workspaceRoles={client:'client','back-office':'back_office',admin:'admin'};
-const workspaceActions={client:new Set(['profile','account','request','ticket']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client']),admin:new Set(['profile','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','payment-methods','payment-method-add','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry'])};
+const workspaceActions={client:new Set(['profile','account','request','ticket']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client']),admin:new Set(['profile','admin-access','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','payment-methods','payment-method-add','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry'])};
 // Default to the role returned by the verified database profile; explicit legacy requests still enforce exact role.
 const capabilityForAction={'request-status':'funding_review','review-live-account':'account_review','review-kyc':'kyc_review','reply':'support_manage','signal':'signals_manage','delete-signal':'signals_manage','staff-create-account':'account_create','invite-client':'client_create'};
 const workspaceOf=request=>new URL(request.url).searchParams.get('workspace')||'auto';
@@ -38,6 +38,13 @@ async function verifyWorkspaceAccess(s,workspace,profile){
   const {data,error}=await s.rpc('aj_back_office_access');
   if(error||data!==true)throw new SetupError('Apply Supabase migration 0004_admin_workspace_switch.sql before switching Admin to Back Office.');
  }
+}
+// Which Admin sections an action belongs to. The database enforces the same limits on writes.
+const adminSections={'user-status':['user_management','staff_access'],'user-role':['staff_access'],'staff-permissions':['staff_access'],'save-email-template':['email_templates'],'template-test':['email_templates'],'template-category':['email_templates'],'payment-methods':['payments'],'payment-method-add':['payments'],'smtp-save':['mail_server'],'smtp-test':['mail_server'],'smtp-process':['mail_server','email_outbox'],'smtp-retry':['email_outbox']};
+async function getAdminAccess(s){
+ const {data,error}=await s.rpc('aj_my_admin_sections');
+ if(error||!Array.isArray(data?.sections))throw new SetupError('Apply Supabase migration 0020_admin_sections.sql.');
+ return data;
 }
 const wrongWorkspace=()=>json({error:'This account is not authorized for this workspace.',wrongWorkspace:true},403);
 function fail(e){if(e instanceof SetupError)return json({error:e.message,setupRequired:true},503);console.error('AJ Portal backend error:',e?.code||e?.name||'unknown');return json({error:'Portal data is temporarily unavailable. Check your Supabase project and run the included database migration.'},500)}
@@ -114,6 +121,8 @@ export async function GET(request){
    const names=rows=>rows.map(r=>({...r,name:map.get(r.user_id)?.name||'Client',email:map.get(r.user_id)?.email||''}));
    return json({...result,signals,backOffice:{users,accounts:names(accounts),requests:names(requests),tickets:names(tickets),kycDocuments:names(kycDocuments),kycStatuses,invitesConfigured:Boolean(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)}});
   }
+  const access=await getAdminAccess(s);
+  const adminLimits=await query(s.from('aj_admin_limits').select('user_id,sections,permissions').order('user_id'));
   const [users,audit,staffPermissions,templates,integrations,outbox]=await Promise.all([
    listAll(()=>order(s,'aj_profiles')),query(order(s,'aj_audit_log').limit(250)),
    listAll(()=>s.from('aj_staff_permissions').select('user_id,permissions,updated').order('user_id')),
@@ -123,7 +132,7 @@ export async function GET(request){
   ]);
   const categories=await s.from('aj_template_categories').select('id,name').order('position');
   if(categories.error&&!['PGRST205','42P01'].includes(categories.error.code))throw categories.error;
-  return json({...result,admin:{users,audit,staffPermissions,templates,categories:categories.data,integrations,outbox,smtp:await adminSmtp(),invitesConfigured:Boolean(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)}});
+  return json({...result,admin:{users,audit,staffPermissions,templates,categories:categories.data,integrations,outbox,smtp:access.sections.includes('mail_server')?await adminSmtp():{},access,adminLimits,invitesConfigured:Boolean(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)}});
  } catch(e){return fail(e)}
 }
 async function prepareAuthMail(request,email,kind){
@@ -237,6 +246,17 @@ export async function POST(request){
   if(workspace==='back-office'&&capabilityForAction[action]&&!permissions.includes(capabilityForAction[action]))return json({error:'This Back Office permission is not assigned.'},403);
   if(!workspaceActions[workspace].has(action))return json({error:'This operation is not permitted in this workspace.'},403);
   // These operations are Admin-only, with SQL-level authorization for retry and test.
+  if(workspace==='admin'&&action!=='profile'){
+   const access=await getAdminAccess(s);
+   const needed=action==='save-integration'?[data.category]:adminSections[action];
+   if(action==='admin-access'?!access.full:!needed?.some(k=>access.sections.includes(k)))return json({error:'Your Admin access does not include this section.'},403);
+  }
+  if(action==='admin-access'){
+   const list=v=>Array.isArray(v)&&v.every(x=>typeof x==='string')?v:null;
+   const {error}=await s.rpc('aj_set_admin_access',{p_target:data.id,p_sections:list(data.sections),p_permissions:list(data.permissions)});
+   if(error)return json({error:error.code==='P0001'?error.message:'Could not save Admin access. Check migration 0020.'},400);
+   return json({ok:true});
+  }
   if(action==='smtp-save'){
    const issue=await saveSmtp(data,profile.id);
    if(issue)return json({error:issue},400);

@@ -20,16 +20,33 @@ export const integrationDefs:Record<IntegrationCategory,{title:string,descriptio
  payments:{title:'Payment integration',description:'Save payment provider settings. Deposits and withdrawals remain inquiries or simulations.',fields:[{key:'endpoint',label:'API endpoint (HTTPS)',placeholder:'https://api.example.com'},{key:'merchant_id',label:'Merchant identifier',placeholder:'Public merchant account ID'},{key:'currency',label:'Settlement currency',placeholder:'USD'}],hint:'Choose a provider approved for your business and market. A payment adapter, webhooks, reconciliation and security testing are required before real funds can move.',secret:'Payment API keys, signing secrets and account credentials must remain server-only.'},
  analytics:{title:'Analytics integration',description:'Save your analytics provider configuration. Tracking is not activated.',fields:[{key:'endpoint',label:'Provider endpoint (HTTPS)',placeholder:'https://analytics.example.com'},{key:'measurement_id',label:'Site / measurement ID',placeholder:'Public measurement identifier'}],hint:'Connect a selected analytics SDK and consent controls before sending any analytics events. Never send client financial or KYC information.',secret:'Private analytics keys must remain server-only.'}
 };
-export function StaffPermissionEditor({person,initial,busy,onSave,onSaveAdmin,onCancel}:{person:Row,initial:string[],busy:boolean,onSave:(permissions:string[])=>void,onSaveAdmin:()=>void,onCancel:()=>void}){
- const [selected,setSelected]=useState<string[]>(initial),[admin,setAdmin]=useState(person.role==='admin');
- const all=selected.length===staffPermissions.length;
+export const adminControls=[
+ {key:'user_management',label:'User management',desc:'Suspend or reactivate client sign-in.'},
+ {key:'staff_access',label:'Back Office access',desc:'Give, edit or remove Back Office staff access.'},
+ {key:'email_templates',label:'Email templates',desc:'Edit and test client emails.'},
+ {key:'email_outbox',label:'Email outbox',desc:'Review, process and retry queued emails.'},
+ {key:'platform',label:'Platform integration',desc:'Save trading platform settings.'},
+ {key:'mail_server',label:'Mail server',desc:'Change and test the SMTP connection.'},
+ {key:'payments',label:'Payment integration',desc:'Manage payment methods and provider settings.'},
+ {key:'analytics',label:'Analytics integration',desc:'Save analytics provider settings.'},
+ {key:'audit_log',label:'Audit log',desc:'Read the record of staff and admin actions.'}
+];
+function ControlList({title,items,selected,busy,onChange}:{title:string,items:{key:string,label:string,desc:string}[],selected:string[],busy:boolean,onChange:(v:string[])=>void}){
+ return <><h4 style={{margin:0}}>{title}</h4>
+  <label className="permission-all"><input type="checkbox" disabled={busy} checked={selected.length===items.length} onChange={e=>onChange(e.target.checked?items.map(p=>p.key):[])}/><span>Select all {title}</span></label>
+  <div className="permission-list" style={{maxHeight:'none',overflow:'visible'}}>{items.map(p=><label key={p.key} className={'permission-choice '+(selected.includes(p.key)?'chosen':'')}><input type="checkbox" checked={selected.includes(p.key)} disabled={busy} onChange={e=>onChange(e.target.checked?[...selected,p.key]:selected.filter(x=>x!==p.key))}/><span><b>{p.label}</b><small>{p.desc}</small></span></label>)}</div></>
+}
+export function StaffPermissionEditor({person,initial,limits,canAdmin,busy,onSave,onSaveAdmin,onCancel}:{person:Row,initial:string[],limits?:Row,canAdmin:boolean,busy:boolean,onSave:(permissions:string[])=>void,onSaveAdmin:(sections:string[],permissions:string[])=>void,onCancel:()=>void}){
+ const everyAdmin=adminControls.map(p=>p.key),everyStaff=staffPermissions.map(p=>p.key),isAdmin=person.role==='admin';
+ const [sections,setSections]=useState<string[]>(isAdmin?(limits?.sections||everyAdmin):[]);
+ const [selected,setSelected]=useState<string[]>(isAdmin?(limits?.permissions||everyStaff):initial);
+ const everything=sections.length===everyAdmin.length&&selected.length===everyStaff.length;
+ const admin=sections.length>0;
  return <div className="permission-editor"><div className="settings-person"><strong>{person.name}</strong><span>{person.email}</span></div>
-  <label className={'permission-choice '+(admin?'chosen':'')}><input type="checkbox" checked={admin} disabled={busy} onChange={e=>setAdmin(e.target.checked)}/><span><b>Admin access (all access to both portals)</b><small>Full Admin and Back Office control, including giving and removing staff access.</small></span></label>
-  {admin?<div className="notice">Give this only to someone you fully trust. An admin can also remove your Admin access.</div>:<>
-  <p className="muted">Or choose Back Office controls only.</p>
-  <label className="settings-check"><input type="checkbox" checked={all} disabled={busy} onChange={e=>setSelected(e.target.checked?staffPermissions.map(p=>p.key):[])}/>Select all Back Office permissions</label>
-  <div className="permission-list">{staffPermissions.map(p=><label key={p.key} className={'permission-choice '+(selected.includes(p.key)?'chosen':'')}><input type="checkbox" checked={selected.includes(p.key)} disabled={busy} onChange={e=>setSelected(v=>e.target.checked?[...v,p.key]:v.filter(x=>x!==p.key))}/><span><b>{p.label}</b><small>{p.desc}</small></span></label>)}</div></>}
-  <div className="settings-actions"><button className="btn outline" disabled={busy} onClick={onCancel}>Cancel</button><button className="btn blue" disabled={busy||(!admin&&!selected.length)} onClick={()=>admin?onSaveAdmin():onSave(selected)}><ShieldCheck size={17}/> {admin?'Save Admin access':'Save permissions ('+selected.length+')'}</button></div></div>
+  {canAdmin&&<><label className="permission-all"><input type="checkbox" disabled={busy} checked={everything} onChange={e=>{setSections(e.target.checked?everyAdmin:[]);setSelected(e.target.checked?everyStaff:[])}}/><span><b>All access to both portals</b></span></label>
+  <ControlList title="Admin controls" items={adminControls} selected={sections} busy={busy} onChange={setSections}/></>}
+  <ControlList title="Back Office controls" items={staffPermissions} selected={selected} busy={busy} onChange={setSelected}/>
+  <div className="settings-actions"><button className="btn outline" disabled={busy} onClick={onCancel}>Cancel</button><button className="btn blue" disabled={busy||(!admin&&!selected.length)} onClick={()=>admin?onSaveAdmin(sections,selected):onSave(selected)}><ShieldCheck size={17}/> Save permissions ({sections.length+selected.length})</button></div></div>
 }
 export {EmailTemplateEditor} from './EmailEditor';
 export function IntegrationEditor({category,record,busy,onSave}:{category:IntegrationCategory,record?:Row,busy:boolean,onSave:(data:Row)=>void}){
