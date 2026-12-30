@@ -622,3 +622,15 @@ test('An admin can grant and remove Admin access, including for accounts with cl
   assert.equal((await result('select role from public.aj_profiles where id=$1',[id]))[0].role,role);
  }
 });
+
+test('Only an admin can add a payment method, once per name',async()=>{
+ await owner();
+ await pg.exec(await readFile(new URL('../supabase/migrations/0019_add_payment_method.sql',import.meta.url),'utf8'));
+ const add=name=>result('select public.aj_add_method($1::jsonb)',[JSON.stringify({name,deposit_enabled:true,withdrawal_enabled:false})]);
+ await as(one);await assert.rejects(()=>add('Easypaisa'),/Administrator/);
+ await as(admin);await add(' Easypaisa ');
+ await assert.rejects(()=>add('easypaisa'),/already exists/);
+ await assert.rejects(()=>add('x'),/2 to 40/);
+ const row=(await result("select * from public.aj_payment_methods where label='Easypaisa'"))[0];
+ assert.equal(row.position,6);assert.equal(row.withdrawal_enabled,false);
+});

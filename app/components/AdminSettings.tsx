@@ -1,7 +1,7 @@
 'use client';
 import React,{useRef,useState} from 'react';
 import './admin-settings.css';
-import {Mail,Save,ShieldCheck,LockKeyhole,Server,Info} from 'lucide-react';
+import {Mail,Save,ShieldCheck,LockKeyhole,Server,Info,Plus} from 'lucide-react';
 type Row=Record<string,any>;
 export const staffPermissions=[
  {key:'client_view',label:'Client directory & preview',desc:'Read client profiles, accounts, wallets, tickets and KYC status (no document files).'},
@@ -74,14 +74,23 @@ export function SmtpSettings({status:s={},busy,onSave,onTest,onProcess}:{status?
  </form>
 }
 
-export function PaymentMethods({methods,busy,onSave}:{methods:Row[],busy:boolean,onSave:(v:Row)=>void}){
+export function PaymentMethods({methods,busy,onSave,onAdd}:{methods:Row[],busy:boolean,onSave:(v:Row)=>void,onAdd:(v:Row)=>void}){
+ const blank={name:'',deposit_enabled:true,withdrawal_enabled:true};
+ const [adding,setAdding]=useState(false),[fresh,setFresh]=useState(blank);
  const [rows,setRows]=useState(methods);
  const directions=['deposit_enabled','withdrawal_enabled'];
- return <form className="settings-form" style={{maxWidth:850,marginBottom:28}} onSubmit={e=>{
+ return <div className="payment-methods">
+ <div className="payment-head"><h3>Deposit and withdrawal methods</h3>
+  <button type="button" className="btn blue" disabled={busy||adding} onClick={()=>setAdding(true)}><Plus size={17}/>New Payment</button></div>
+ {adding&&<form className="settings-form payment-new" onSubmit={e=>{e.preventDefault();onAdd(fresh)}}>
+  <label>Payment name<input autoFocus required minLength={2} maxLength={40} placeholder="e.g. Easypaisa" value={fresh.name} onChange={e=>setFresh(v=>({...v,name:e.target.value}))}/></label>
+  <div className="payment-row">{(['deposit_enabled','withdrawal_enabled'] as const).map(key=><label key={key} className="settings-check"><input type="checkbox" checked={fresh[key]} onChange={e=>setFresh(v=>({...v,[key]:e.target.checked}))}/>{key==='deposit_enabled'?'Deposit':'Withdrawal'}</label>)}</div>
+  <div className="payment-row"><button type="submit" className="btn blue" disabled={busy}>Add payment</button><button type="button" className="btn outline" disabled={busy} onClick={()=>{setAdding(false);setFresh(blank)}}>Cancel</button></div>
+ </form>}
+ <form className="settings-form" onSubmit={e=>{
   e.preventDefault();
   onSave(Object.fromEntries(rows.map(m=>[m.code,{deposit_enabled:m.deposit_enabled,withdrawal_enabled:m.withdrawal_enabled}])));
  }}>
-  <h3 style={{margin:0}}>Deposit and withdrawal methods</h3>
   <div className="funding-options">
    <div><span>Method</span><span>Deposit</span><span>Withdrawal</span></div>
    {rows.map(m=><div key={m.code}><span>{m.label}</span>{directions.map((key,i)=>
@@ -91,4 +100,5 @@ export function PaymentMethods({methods,busy,onSave}:{methods:Row[],busy:boolean
   </div>
   <button className="btn blue" disabled={busy||JSON.stringify(rows)===JSON.stringify(methods)}><Save size={17}/>Save methods</button>
  </form>
+ </div>
 }

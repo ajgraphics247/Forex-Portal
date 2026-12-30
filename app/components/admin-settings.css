@@ -214,3 +214,17 @@ body:has(.variable-picker[open]) {overflow:hidden}
 .funding-options span:first-child {text-align:left;padding-left:6px;overflow-wrap:anywhere}
 .settings-form .funding-options input[type=checkbox] {margin:auto;height:18px;width:18px;min-height:0;accent-color:#1761e8;cursor:pointer}
 @media(max-width:480px){.funding-options>div{font-size:11px;padding-inline:2px;grid-template-columns:43% 23% 34%}}
+
+/* Payment page: use the full width, stack controls on phones. */
+.payment-page { min-width: 0; }
+.payment-page .settings-form { max-width: 100% !important; }
+.payment-methods { display: flex; flex-direction: column; gap: 16px; margin-bottom: 28px; min-width: 0; }
+.payment-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.payment-head h3 { font-size: 15px; }
+.payment-new { padding: 16px; border: 1px solid #dee6f2; border-radius: 10px; background: #f8faff; }
+.payment-row { display: flex; flex-wrap: wrap; gap: 12px 20px; }
+.settings-form .payment-row .settings-check { flex-direction: row; align-items: center; }
+@media (max-width: 560px) {
+  .payment-head .btn, .payment-page .settings-form .btn { width: 100%; justify-content: center; align-self: stretch; }
+  .payment-row .btn { flex: 1 1 100%; }
+}

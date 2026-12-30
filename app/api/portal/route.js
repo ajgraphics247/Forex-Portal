@@ -16,7 +16,7 @@ const emailOf=v=>text(v,254).toLowerCase();
 const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const validPassword=v=>typeof v==='string'&&v.length>=12&&v.length<=128;
 const workspaceRoles={client:'client','back-office':'back_office',admin:'admin'};
-const workspaceActions={client:new Set(['profile','account','request','ticket']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client']),admin:new Set(['profile','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','payment-methods','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry'])};
+const workspaceActions={client:new Set(['profile','account','request','ticket']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client']),admin:new Set(['profile','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','payment-methods','payment-method-add','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry'])};
 // Default to the role returned by the verified database profile; explicit legacy requests still enforce exact role.
 const capabilityForAction={'request-status':'funding_review','review-live-account':'account_review','review-kyc':'kyc_review','reply':'support_manage','signal':'signals_manage','delete-signal':'signals_manage','staff-create-account':'account_create','invite-client':'client_create'};
 const workspaceOf=request=>new URL(request.url).searchParams.get('workspace')||'auto';
@@ -245,6 +245,11 @@ export async function POST(request){
   if(action==='payment-methods'){
    const {error}=await s.rpc('aj_save_methods',{p:data.methods});
    if(error)return json({error:error.code==='P0001'?error.message:'Unable to save payment methods.'},400);
+   return json({ok:true});
+  }
+  if(action==='payment-method-add'){
+   const {error}=await s.rpc('aj_add_method',{p:{name:data.name,deposit_enabled:data.deposit_enabled,withdrawal_enabled:data.withdrawal_enabled}});
+   if(error)return json({error:error.code==='P0001'?error.message:'Unable to add the payment method. Check migration 0019.'},400);
    return json({ok:true});
   }
   if(action==='template-category'){
