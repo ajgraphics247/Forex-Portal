@@ -16,7 +16,7 @@ const emailOf=v=>text(v,254).toLowerCase();
 const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const validPassword=v=>typeof v==='string'&&v.length>=12&&v.length<=128;
 const workspaceRoles={client:'client','back-office':'back_office',admin:'admin'};
-const workspaceActions={client:new Set(['profile','account','request','ticket','notifications-read','ib-apply']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client','verify-registration','review-registration','manual-verify','set-registration','ib-review']),admin:new Set(['profile','admin-access','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','payment-methods','payment-method-add','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry','referral-settings','referral-review','referral-reconcile'])};
+const workspaceActions={client:new Set(['profile','account','request','ticket','notifications-read','ib-apply']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client','verify-registration','review-registration','manual-verify','set-registration','ib-review']),admin:new Set(['profile','admin-access','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','payment-methods','payment-method-add','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry','referral-settings','referral-review','referral-reconcile','banner-save','banner-delete'])};
 // Default to the role returned by the verified database profile; explicit legacy requests still enforce exact role.
 const capabilityForAction={'request-status':'funding_review','review-live-account':'account_review','review-kyc':'kyc_review','reply':'support_manage','signal':'signals_manage','delete-signal':'signals_manage','staff-create-account':'account_create','invite-client':'client_create','verify-registration':'registration_review','review-registration':'registration_review','manual-verify':'registration_review','set-registration':'registration_review','ib-review':'ib_review'};
 const workspaceOf=request=>new URL(request.url).searchParams.get('workspace')||'auto';
@@ -40,7 +40,7 @@ async function verifyWorkspaceAccess(s,workspace,profile){
  }
 }
 // Which Admin sections an action belongs to. The database enforces the same limits on writes.
-const adminSections={'user-status':['user_management','staff_access'],'user-role':['staff_access'],'staff-permissions':['staff_access'],'save-email-template':['email_templates'],'template-test':['email_templates'],'template-category':['email_templates'],'payment-methods':['payments'],'payment-method-add':['payments'],'smtp-save':['mail_server'],'smtp-test':['mail_server'],'smtp-process':['mail_server','email_outbox'],'smtp-retry':['email_outbox'],'referral-settings':['referrals'],'referral-review':['referrals'],'referral-reconcile':['referrals']};
+const adminSections={'banner-save':['referrals'],'banner-delete':['referrals'],'user-status':['user_management','staff_access'],'user-role':['staff_access'],'staff-permissions':['staff_access'],'save-email-template':['email_templates'],'template-test':['email_templates'],'template-category':['email_templates'],'payment-methods':['payments'],'payment-method-add':['payments'],'smtp-save':['mail_server'],'smtp-test':['mail_server'],'smtp-process':['mail_server','email_outbox'],'smtp-retry':['email_outbox'],'referral-settings':['referrals'],'referral-review':['referrals'],'referral-reconcile':['referrals']};
 async function getAdminAccess(s){
  const {data,error}=await s.rpc('aj_my_admin_sections');
  if(error||!Array.isArray(data?.sections))throw new SetupError('Apply Supabase migration 0020_admin_sections.sql.');
@@ -115,7 +115,7 @@ export async function GET(request){
    ]);
    if(!ib.approved)result.profile.details={...details,referral_code:null,referred_by_code:null};
    const referralLink=ib.approved&&referrals.can_share&&details.referral_code?originFor(request)+'/?ref='+encodeURIComponent(details.referral_code):null;
-   return json({...result,accounts,requests,tickets,signals,kycDocuments,demoBalance:updates.demoBalance,legacyFundingBalance:updates.legacyFundingBalance,notifications:updates.notifications,unreadCount:updates.unreadCount,referrals,referralLink,ib});
+   return json({...result,accounts,requests,tickets,signals,kycDocuments,demoBalance:updates.demoBalance,legacyFundingBalance:updates.legacyFundingBalance,notifications:updates.notifications,unreadCount:updates.unreadCount,referrals,referralLink,ib,banners:referralLink?await query(s.from('aj_promotional_banners').select('*').eq('active',true).order('created',{ascending:false})):[]});
   }
   if(workspace==='back-office'){
    const has=(...keys)=>keys.some(k=>permissions.includes(k)), clientReaders=['client_view','client_create','account_create','account_review','kyc_review','funding_review','support_manage','registration_review'];
@@ -147,7 +147,7 @@ query(s.from('aj_email_outbox').select('id,user_id,template_code,recipient,subje
   ]);
   const categories=await s.from('aj_template_categories').select('id,name').order('position');
   if(categories.error&&!['PGRST205','42P01'].includes(categories.error.code))throw categories.error;
-  return json({...result,admin:{users,audit,staffPermissions,templates,categories:categories.data,integrations,outbox,referrals,smtp:access.sections.includes('mail_server')?await adminSmtp():{},access,adminLimits,invitesConfigured:Boolean(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)}});
+  return json({...result,admin:{users,audit,staffPermissions,templates,categories:categories.data,integrations,outbox,referrals,banners:access.sections.includes('referrals')?await query(s.from('aj_promotional_banners').select('*').order('created',{ascending:false})):[],smtp:access.sections.includes('mail_server')?await adminSmtp():{},access,adminLimits,invitesConfigured:Boolean(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)}});
  } catch(e){return fail(e)}
 }
 async function prepareAuthMail(request,email,kind){
@@ -272,6 +272,21 @@ export async function POST(request){
    const access=await getAdminAccess(s);
    const needed=action==='save-integration'?[data.category]:adminSections[action];
    if(action==='admin-access'?!access.full:!needed?.some(k=>access.sections.includes(k)))return json({error:'Your Admin access does not include this section.'},403);
+  }
+  if(action==='banner-save'||action==='banner-delete'){
+   if(data.id&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.id))return json({error:'Invalid banner ID.'},400);
+   const table=s.from('aj_promotional_banners');
+   if(action==='banner-delete'){
+    if(!data.id)return json({error:'Banner ID required.'},400);
+    await query(table.delete().eq('id',data.id));
+   }else{
+    const title=text(data.title,120),image_url=text(data.image_url,2000);
+    let url;try{url=new URL(image_url)}catch{}
+    if(!title||url?.protocol!=='https:'||url.username||url.password||typeof data.active!=='boolean')return json({error:'Enter a title and valid HTTPS image URL.'},400);
+    const values={title,image_url,active:data.active};
+    await query(data.id?table.update(values).eq('id',data.id):table.insert(values));
+   }
+   return json({ok:true});
   }
   if(action==='ib-apply'){
    const plan=typeof data.plan==='string'?data.plan.trim():'';
