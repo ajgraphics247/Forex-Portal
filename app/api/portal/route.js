@@ -16,9 +16,9 @@ const emailOf=v=>text(v,254).toLowerCase();
 const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const validPassword=v=>typeof v==='string'&&v.length>=12&&v.length<=128;
 const workspaceRoles={client:'client','back-office':'back_office',admin:'admin'};
-const workspaceActions={client:new Set(['profile','account','request','ticket','notifications-read','ib-apply']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client','verify-registration','review-registration','manual-verify','ib-review']),admin:new Set(['profile','admin-access','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','payment-methods','payment-method-add','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry','referral-settings','referral-review','referral-reconcile'])};
+const workspaceActions={client:new Set(['profile','account','request','ticket','notifications-read','ib-apply']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client','verify-registration','review-registration','manual-verify','set-registration','ib-review']),admin:new Set(['profile','admin-access','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','payment-methods','payment-method-add','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry','referral-settings','referral-review','referral-reconcile'])};
 // Default to the role returned by the verified database profile; explicit legacy requests still enforce exact role.
-const capabilityForAction={'request-status':'funding_review','review-live-account':'account_review','review-kyc':'kyc_review','reply':'support_manage','signal':'signals_manage','delete-signal':'signals_manage','staff-create-account':'account_create','invite-client':'client_create','verify-registration':'registration_review','review-registration':'registration_review','manual-verify':'registration_review','ib-review':'ib_review'};
+const capabilityForAction={'request-status':'funding_review','review-live-account':'account_review','review-kyc':'kyc_review','reply':'support_manage','signal':'signals_manage','delete-signal':'signals_manage','staff-create-account':'account_create','invite-client':'client_create','verify-registration':'registration_review','review-registration':'registration_review','manual-verify':'registration_review','set-registration':'registration_review','ib-review':'ib_review'};
 const workspaceOf=request=>new URL(request.url).searchParams.get('workspace')||'auto';
 const workspaceAllowed=workspace=>workspace==='auto'||Object.hasOwn(workspaceRoles,workspace);
 const resolvedWorkspace=(requested,role)=>{
@@ -329,8 +329,17 @@ export async function POST(request){
    if(error){if(error.code==='P0001')return json({error:error.message},400);if(error.code==='PGRST202')throw new SetupError('Apply Supabase migration 0029_manual_email_verification.sql.');throw error;}
    const {error:confirmError}=await service.auth.admin.updateUserById(data.id,{email_confirm:true});
    if(confirmError)return json({error:'The email could not be verified. Try again.'},502);
+   if(data.emailOnly===true){scheduleMail(data.id);return json({ok:true});}
    const {error:approveError}=await s.rpc('aj_review_registration',{p_target:data.id,p_status:'Approved',p_reason:null,p_expected_status:status});
    if(approveError)return json({error:'Email verified, but registration was not approved. Refresh and use Approve.'},409);
+   scheduleMail(data.id);
+   return json({ok:true});
+  }
+  if(action==='set-registration'){
+   const reason=typeof data.reason==='string'?data.reason.trim():'';
+   if(typeof data.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.id)||!['Approved','Rejected','Pending'].includes(data.status))return json({error:'Choose a client and a status.'},400);
+   const {error}=await s.rpc('aj_set_registration_status',{p_target:data.id,p_status:data.status,p_reason:reason});
+   if(error){if(error.code==='P0001')return json({error:error.message},400);if(error.code==='PGRST202')throw new SetupError('Apply Supabase migration 0031_registration_status_actions.sql.');throw error;}
    scheduleMail(data.id);
    return json({ok:true});
   }
