@@ -28,6 +28,10 @@ const mock=createServer(async(req,r)=>{
   if(body.email==='unknown@example.invalid')return res(r,{msg:'Missing'},404);
   return res(r,{...user,id:body.type==='invite'?invitedId:uid,email:body.email,hashed_token:body.type+'a'.repeat(50),verification_type:body.type});
  }
+ if(u.pathname==='/rest/v1/rpc/aj_access_template'){
+  const key={email_verification:'verification_link',password_reset:'password_reset_link',client_invitation:'invitation_link',password_changed:'portal_link'}[body.p_code];
+  return res(r,{name:'Test Client',subject:'Custom '+body.p_code+' {{first_name}}',body:'<a href="{{'+key+'}}">Continue</a>'});
+ }
  if(u.pathname==='/rest/v1/rpc/aj_allow_auth_mail')return res(r,true);
  if(u.pathname==='/rest/v1/rpc/aj_claim_email')return res(r,null);
  if(u.pathname==='/auth/v1/user')return req.headers.authorization==='Bearer '+jwt?res(r,user):res(r,{msg:'No user',code:'session_not_found'},401);
@@ -110,17 +114,19 @@ try{
  const blocked=await call('POST',{action:'account',label:'No'});assert.equal(blocked.status,401);
  const registration=await call('POST',{action:'register',name:'Test Client',email:user.email,password:'Fake-test-1234!',confirmPassword:'Fake-test-1234!',country:'Pakistan',agree:true},'auto');
  assert.equal(registration.status,201,JSON.stringify(registration.data));assert.equal(registration.data.needsConfirmation,true);
- assert.equal(local.messages.length,1);assert.match(local.messages[0],/Verify your AJ Portal email/i);
+ assert.equal(local.messages.length,1);assert.match(local.messages[0],/Custom email_verification Test/i);
  const forgot=await call('POST',{action:'forgot-password',email:user.email});
  const unknown=await call('POST',{action:'forgot-password',email:'unknown@example.invalid'});
  assert.equal(forgot.status,200);assert.deepEqual(unknown.data,forgot.data);
  for(let i=0;i<60&&local.messages.length<2;i++)await sleep(100);
- assert.equal(local.messages.length,2);assert.match(local.messages[1],/Reset your AJ Portal password/i);
+ assert.equal(local.messages.length,2);assert.match(local.messages[1],/Custom password_reset Test/i);
  const reset={action:'use-email-link',kind:'recovery',token:'recovery'+'a'.repeat(50),password:'Password-12345',confirmPassword:'Password-12345'};
  assert.equal((await call('POST',{...reset,confirmPassword:'wrong'})).status,400);
  assert.equal((await call('POST',{...reset,token:'expired'.repeat(6)})).status,400);
  const changed=await call('POST',reset);assert.equal(changed.status,200,JSON.stringify(changed.data));assert.equal(cookies.size,0);
  assert.equal((await call('POST',{action:'use-email-link',kind:'signup',token:'signup'+'a'.repeat(50)})).status,200);
+ for(let i=0;i<50&&local.messages.length<3;i++)await sleep(100);
+ assert.match(local.messages[2],/Custom password_changed Test/i);
  const confirmation=await fetch(base+'/auth/confirm?token_hash=mock-token&type=email',{redirect:'manual',headers:{Cookie:[...cookies].map(([k,v])=>k+'='+v).join('; ')}});
  capture(confirmation);assert.equal(confirmation.status,307);assert.ok(confirmation.headers.get('location').endsWith('?auth=confirmed'));
  assert.equal((await call('GET')).data.profile.id,uid);
@@ -168,7 +174,7 @@ try{
  const noAccount=await call('POST',{action:'invite-client',name:'Invited Client',email:'invited@example.invalid',country:'Pakistan',initialAccount:'live'},'auto');assert.equal(noAccount.status,403);assert.equal(inviteCalls,0);
  staffPermissions=['client_create','account_create'];
  assert.equal((await call('POST',{action:'invite-client',name:'Existing Client',email:user.email,country:'Pakistan'},'auto')).status,409);assert.equal(inviteCalls,0);
- const invitation=await call('POST',{action:'invite-client',name:'Invited Client',email:'invited@example.invalid',country:'Pakistan',initialAccount:'live'},'auto');assert.equal(invitation.status,201,JSON.stringify(invitation.data));assert.equal(invitation.data.clientId,invitedId);assert.equal(inviteCalls,1);assert.match(local.messages.at(-1),/Your AJ Portal invitation/i);assert.ok(accounts.some(a=>a.user_id===invitedId&&a.account_type==='live'&&a.status==='Pending'));
+ const invitation=await call('POST',{action:'invite-client',name:'Invited Client',email:'invited@example.invalid',country:'Pakistan',initialAccount:'live'},'auto');assert.equal(invitation.status,201,JSON.stringify(invitation.data));assert.equal(invitation.data.clientId,invitedId);assert.equal(inviteCalls,1);assert.match(local.messages.at(-1),/Custom client_invitation Test/i);assert.ok(accounts.some(a=>a.user_id===invitedId&&a.account_type==='live'&&a.status==='Pending'));
  assert.equal((await call('POST',{action:'smtp-save'},'auto')).status,403);
  assert.equal((await call('POST',{action:'save-integration',category:'mail'},'auto')).status,403);assert.equal((await call('POST',{action:'smtp-test'},'auto')).status,403);assert.equal((await call('POST',{action:'smtp-process'},'auto')).status,403);assert.equal((await call('POST',{action:'smtp-retry',id:'00000000-0000-4000-8000-000000000099'},'auto')).status,403);
  staffPermissions=[...allPermissions];

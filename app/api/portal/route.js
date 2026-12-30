@@ -1,3 +1,4 @@
+import {templateIssue} from '../../../lib/access-content.mjs';
 import {after} from 'next/server';
 import {reserveAuthMail,deliverAuthMail,mailOrigin} from '../../../lib/auth-mail.mjs';
 import {cleanEmail} from '../../../lib/email-html.mjs';
@@ -149,7 +150,7 @@ export async function POST(request){
    if(mail.failure)return mail.failure;
    const {data:generated,error}=await mail.service.auth.admin.generateLink({type:'signup',email,password,options:{data:{name,country}}});
    if(error)return json({error:'Could not register. If already registered, sign in or request a password reset.'},400);
-   try{await deliverAuthMail(mail.config,mail.origin,'signup',generated)}
+   try{await deliverAuthMail(mail.config,mail.origin,'signup',generated,undefined,mail.service)}
    catch{return json({error:'Verification email could not be delivered. Retry registration in a minute or contact support.'},502)}
    return json({ok:true,needsConfirmation:true},201);
   }
@@ -162,7 +163,7 @@ export async function POST(request){
    after(async()=>{
     try{
      const {data:generated,error}=await mail.service.auth.admin.generateLink({type:'recovery',email});
-     if(!error&&generated?.user?.email_confirmed_at)await deliverAuthMail(mail.config,mail.origin,'recovery',generated);
+     if(!error&&generated?.user?.email_confirmed_at)await deliverAuthMail(mail.config,mail.origin,'recovery',generated,undefined,mail.service);
      else if(error&&error.status>=500)console.error('Recovery link generation failed.');
     }catch{console.error('Recovery email delivery failed. Check Admin mail settings.')}
    });
@@ -180,6 +181,12 @@ export async function POST(request){
     try{
      const {error:updateError}=await client.auth.updateUser({password});
      if(updateError)return json({error:'Password change failed. Request a new link and choose a different password.'},400);
+     after(async()=>{
+      try{
+       const c=await loadSmtp(),origin=mailOrigin();
+       if(c.ready&&c.enabled&&origin)await deliverAuthMail(await deliveryConfig(c),origin,'changed',verified,undefined,supabaseInviteAdmin());
+      }catch{console.error('Password change notification failed.')}
+     });
     }finally{await client.auth.signOut({scope:'local'}).catch(()=>{})}
    }else if(kind==='signup')scheduleMail(verified.user.id);
    return json({ok:true});
@@ -250,6 +257,8 @@ export async function POST(request){
   if(action==='save-email-template'){
    if(typeof data.body!=='string'||data.body.length>60000)return json({error:'Use up to 60,000 characters.'},400);
    const body=cleanEmail(data.body);
+   const issue=templateIssue(String(data.event_code||data.code||''),String(data.subject||''),body);
+   if(issue)return json({error:issue},400);
    if(!body.replace(/<[^>]*>|&nbsp;/gi,'').trim()&&!body.includes('<img '))return json({error:'Enter an email message.'},400);
    const {error}=await s.rpc('aj_save_template',{p:{...data,body}});
    if(error)return json({error:error.code==='P0001'?error.message:'Could not save template. Check migration 0008.'},400);
@@ -266,7 +275,7 @@ export async function POST(request){
    if(mail.failure)return mail.failure;
    const {data:invited,error:inviteError}=await mail.service.auth.admin.generateLink({type:'invite',email,options:{data:{name,country}}});
    if(inviteError||!invited?.user?.id)return json({error:'Invitation could not be created. Check whether the client has already confirmed their email.'},400);
-   try{await deliverAuthMail(mail.config,mail.origin,'invite',invited)}
+   try{await deliverAuthMail(mail.config,mail.origin,'invite',invited,undefined,mail.service)}
    catch{return json({error:'Client created but invitation delivery was not confirmed. Retry with the same email after one minute. No trading account was added.'},502)}
    const id=invited.user.id, warnings=[];
    const {error:auditError}=await s.rpc('aj_portal_action',{p_action:'staff-record-invite',p_payload:{id}});
@@ -286,9 +295,9 @@ export async function POST(request){
   if(action==='review-live-account'||action==='review-kyc'||(action==='request'&&payload.account_type==='live'))await query(s.from('aj_kyc_documents').select('id').limit(0));
   const {error}=await s.rpc('aj_portal_action',{p_action:action,p_payload:payload});
   if(error){if(error.code==='P0001')return json({error:error.message},400);throw error;}
-  if(action==='account')scheduleMail(profile.id);
+  if(['account','ticket','request'].includes(action))scheduleMail(profile.id);
   else if(action==='staff-create-account')scheduleMail(payload.id);
-  else if(['review-live-account','review-kyc'].includes(action))scheduleMail();
+  else if(['review-live-account','review-kyc','reply','request-status'].includes(action))scheduleMail();
   return json({ok:true});
  }catch(e){return fail(e)}
 }

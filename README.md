@@ -2,6 +2,25 @@
 
 A white-and-blue Forex portal with independent Client, Back Office, and Admin workspaces. There is no public marketing website. Users sign in and register with Supabase Auth, and all portal data is persisted in Supabase PostgreSQL. This replaces the previous local SQLite backend. No real trading or payments are connected. Platform, payment and analytics integrations are saved configuration only. V9 sends transactional emails over SMTP once configured and explicitly enabled.
 
+## Version 10.3 — Editable account, support and funding emails
+
+Back up the database. If you have V10.2 or V10.2.1 with 0010 installed, run only `supabase/migrations/0011_message_templates.sql` once in the Supabase SQL Editor. For older databases run missing numbered migrations in order. Deploy the updated code and lockfile. Existing SMTP settings and templates are preserved. The migration sends no mail for past activity.
+
+In Admin → Email templates, choose the message and edit the subject and HTML. Select text in Visual and click Insert variable to turn it into a link, or place the cursor to insert a new link. In Code use the variable as the full href, for example `<a href="{{password_reset_link}}">Choose a new password</a>`. A variable on its own in the body also becomes clickable. Save and test with a dedicated test account. Previews use sample addresses.
+
+| Template | Variables specific to the message | Delivery |
+| --- | --- | --- |
+| Email Verification | `{{verification_link}}` | Registration |
+| Password Reset | `{{password_reset_link}}` | Forgot password |
+| Client Invitation | `{{invitation_link}}` | New or resent Back Office invitation |
+| Password Changed | `{{portal_link}}` | After a successful portal password reset |
+| Support Ticket Received and Support Reply | `{{ticket_subject}}`, `{{ticket_id}}`, `{{account_type}}` | Ticket creation or a changed reply |
+| Funding Request Received and Funding Status Update | `{{request_type}}`, `{{request_amount}}`, `{{request_status}}`, `{{account_type}}` | Request creation or a changed status |
+
+The first three messages require their own single-use link. All four account messages also support the public portal link. Their enabled state is locked to prevent accidental lockouts and duplicate sends. Keep automatic delivery enabled in Mail server. The application uses its built-in fallback if account templates cannot be loaded. It sends actual links directly, outside the shared outbox. Password Changed is a best-effort notification and cannot undo a successful reset. Access templates only apply to flows initiated through this portal.
+
+The four new support and funding templates start disabled. Enable each after reviewing it. The defaults keep support replies inside the portal and distinguish funding requests from real transfers. These messages use the existing queue and verified-recipient rules.
+
 ## Version 10.2.0 — Shared SMTP for account emails
 
 ### Existing V10.1 installation
@@ -14,7 +33,7 @@ A white-and-blue Forex portal with independent Client, Back Office, and Admin wo
 
 ### How it works
 
-Supabase Auth generates and validates one-time links. AJ Portal sends them directly using the Admin connection. The portal's fixed access emails stay out of the shared outbox and template previews to keep login tokens private. Existing welcome, account and KYC emails still use the queue. Messages initiated outside this application, such as direct Supabase Dashboard invitations, use that system's own configuration.
+Supabase Auth generates and validates one-time links. AJ Portal sends them directly using the Admin connection. Real access links stay out of the shared outbox and previews. Existing welcome, account and KYC emails still use the queue. Messages initiated outside this application, such as direct Supabase Dashboard invitations, use that system's own configuration.
 
 Opening an email link displays a confirmation or password form. Submit the form to consume the link. For expired verification links, repeat registration with the same details. For expired invitations, staff can submit the same pending address again without duplicating trading accounts. For a reset, request another email. The password reset form uses an isolated session and returns to sign-in.
 
@@ -96,7 +115,7 @@ There is one sign-in page and one portal URL for all roles. There is no Admin bu
 
 1. Sign in at https://supabase.com/dashboard and create a dedicated project for AJ Portal.
 2. Open **SQL Editor → New query**.
-3. Open the included file `supabase/migrations/0001_aj_portal.sql`. Copy its complete contents into the editor and click **Run** once. Next run `supabase/migrations/0002_separate_workspaces.sql`, then `supabase/migrations/0003_live_accounts.sql`, then `supabase/migrations/0004_admin_workspace_switch.sql`, then `supabase/migrations/0005_kyc_verification.sql`, then `supabase/migrations/0006_staff_permissions_and_settings.sql`, then `supabase/migrations/0007_smtp_delivery.sql`, then `supabase/migrations/0008_email_editor.sql`, then `supabase/migrations/0009_admin_smtp.sql`, then `supabase/migrations/0010_auth_mail.sql`, each once in a new SQL query.
+3. Open the included file `supabase/migrations/0001_aj_portal.sql`. Copy its complete contents into the editor and click **Run** once. Next run `supabase/migrations/0002_separate_workspaces.sql`, then `supabase/migrations/0003_live_accounts.sql`, then `supabase/migrations/0004_admin_workspace_switch.sql`, then `supabase/migrations/0005_kyc_verification.sql`, then `supabase/migrations/0006_staff_permissions_and_settings.sql`, then `supabase/migrations/0007_smtp_delivery.sql`, then `supabase/migrations/0008_email_editor.sql`, then `supabase/migrations/0009_admin_smtp.sql`, then `supabase/migrations/0010_auth_mail.sql`, then `supabase/migrations/0011_message_templates.sql`, each once in a new SQL query.
 4. In the project's **Connect** dialog or **Settings → API Keys**, copy the Project URL and **publishable** key (or the legacy anon key). Do not use secret or service_role keys. Ordinary sign-in and portal operations use the publishable key; only the optional staff client invitation endpoint requires a separate server-only secret key (see section 9).
 5. Under Authentication, enable email/password sign-ups and email confirmation. Supabase Auth creates each ordinary client profile automatically through the included database trigger.
 
@@ -198,7 +217,7 @@ In Admin → Back Office access, assign or edit permissions for a dedicated, act
 
 ## 10. Admin email templates and integration settings
 
-Admin can edit, enable or disable seven built-in transactional templates and additional custom templates (welcome, live/demo account created, live approved/rejected, KYC verified/rejected). Events generate **Queued** messages in the Admin Email outbox using placeholders `{{client_name}}`, `{{account_name}}`, `{{account_type}}`, `{{portal_name}}`. The outbox delivers automatically via the configured SMTP sender when automatic delivery is enabled; prior held messages require Admin release. Portal authentication messages use the same connection with dedicated email content.
+Admin can edit, enable or disable the built-in notification templates and additional custom templates (welcome, live/demo account created, live approved/rejected, KYC verified/rejected). Events generate **Queued** messages in the Admin Email outbox using placeholders `{{client_name}}`, `{{account_name}}`, `{{account_type}}`, `{{portal_name}}`. The outbox delivers automatically via the configured SMTP sender when automatic delivery is enabled; prior held messages require Admin release. Portal authentication messages use the same connection with dedicated email content.
 
 The Admin panel includes independently saved platform, payment and analytics configuration screens. They store only nonsecret configuration values in Supabase and do not activate trading, process payments or transmit analytics events. The separate Mail server page manages the shared SMTP connection, provides a test and processes the transactional outbox. Actual trading, payments and analytics connectors remain to be implemented.
 

@@ -1,11 +1,12 @@
 'use client';
 import React,{useRef,useState,useEffect} from 'react';
+import {fieldFor,accessEvents,directFields,eventFields} from '../../lib/template-fields.mjs';
 import DOMPurify from 'dompurify';
 import {Braces,X,Save,Plus,Bold,Italic,Underline,List,ListOrdered,Link2,Unlink,AlignLeft,AlignCenter,AlignRight,RemoveFormatting} from 'lucide-react';
 
 type Row=Record<string,any>;
 type Props={busy:boolean,onSave:(data:Row)=>void};
-const events:Record<string,string>={welcome:'Welcome email',live_created:'Live account created',demo_created:'Demo account created',live_approved:'Live application approved',live_rejected:'Live application rejected',kyc_verified:'KYC verified',kyc_rejected:'KYC document rejected'};
+const events:Record<string,string>={email_verification:'Email Verification',password_reset:'Password Reset',client_invitation:'Client Invitation',password_changed:'Password Changed',ticket_received:'Support Ticket Received',ticket_reply:'Support Reply',funding_received:'Funding Request Received',funding_status:'Funding Status Update',welcome:'Welcome email',live_created:'Live account created',demo_created:'Demo account created',live_approved:'Live application approved',live_rejected:'Live application rejected',kyc_verified:'KYC verified',kyc_rejected:'KYC document rejected'};
 const order=Object.keys(events);
 const shell=`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>body{font:14px/1.6 Arial,sans-serif;color:#162d4b;margin:0;padding:14px;min-height:100vh;box-sizing:border-box;overflow-wrap:anywhere;outline:0}p:first-child{margin-top:0}img{max-width:100%}</style><body>`;
 function safe(html:string){
@@ -51,9 +52,12 @@ function TemplateForm({template:t,busy,onSave,cancel}:Props&{template:Row,cancel
  const [code,setCode]=useState(false),[revision,reset]=useState(0);
  const subjectRef=useRef<HTMLInputElement>(null),source=useRef<HTMLTextAreaElement>(null),frame=useRef<HTMLIFrameElement>(null);
  const last=useRef('body');
+ const access=fieldFor(event),fields=eventFields(event);
  const account=/^(live_|demo_)/.test(event),demo=event==='demo_created';
  const now=new Date().toISOString();
  const examples:Record<string,string>={client_name:'Aamir Javed',first_name:'Aamir',last_name:'Javed',client_email:'aamir@example.com',client_country:'Pakistan',client_id:'00000000-0000-4000-8000-000000000001',client_status:'active',registration_date:'2026-01-15',portal_name:'AJ Portal',current_date:now.slice(0,10),current_time:now.slice(11,16),current_year:now.slice(0,4),account_name:account?(demo?'Demo USD':'Live USD'):'',account_type:account?(demo?'demo':'live'):''};
+ const fieldExamples:Record<string,string>={portal_link:'https://portal.example.invalid',ticket_subject:'Account question',ticket_id:'00000000-0000-4000-8000-000000000005',request_amount:'USD 250.00',request_type:'Deposit',request_status:event==='funding_status'?'Reviewed':'Pending',account_type:demo?'demo':'live'};
+ for(const k of fields)examples[k]=fieldExamples[k]||'https://portal.example.invalid/sample/'+k;
  const preview=(s:string)=>s.replace(/{{([a-z_]+)}}/g,(full,key)=>Object.hasOwn(examples,key)?examples[key]:full);
  function init(){
   const doc=frame.current?.contentDocument;if(!doc)return;
@@ -102,6 +106,13 @@ function TemplateForm({template:t,busy,onSave,cancel}:Props&{template:Row,cancel
    doc?.body.focus();
    const selection=doc?.getSelection();
    if(range&&selection){selection.removeAllRanges();selection.addRange(range)}
+   if(directFields.includes(v.slice(2,-2))){
+    if(!doc)return;
+    const link=doc.createElement('a');
+    link.setAttribute('href',v);
+    link.textContent=selection?.toString()||({verification_link:'Verify email',invitation_link:'Accept invitation',password_reset_link:'Reset password',portal_link:'Open portal'} as Record<string,string>)[v.slice(2,-2)];
+    return command('insertHTML',link.outerHTML);
+   }
    return command('insertText',v);
   }
   const field=heading?subjectRef.current:source.current;if(!field)return;
@@ -112,10 +123,11 @@ function TemplateForm({template:t,busy,onSave,cancel}:Props&{template:Row,cancel
  }
  const changed=t.create||title!==t.title||subject!==t.subject||body!==original||enabled!==t.enabled||event!==(t.event_code??t.code);
  return <form className="settings-form" onSubmit={e=>{e.preventDefault();onSave({code:t.code,create:!!t.create,title,event_code:event,enabled,subject,body})}}>
-  <div className="settings-form-head"><h3>{t.create?'New email template':t.title}</h3><label className="settings-check"><input type="checkbox" disabled={busy} checked={enabled} onChange={e=>setEnabled(e.target.checked)}/>Enabled</label></div>
+  <div className="settings-form-head"><h3>{t.create?'New email template':t.title}</h3><label className="settings-check"><input type="checkbox" disabled={busy||!!access} checked={enabled} onChange={e=>setEnabled(e.target.checked)}/>Enabled</label></div>
+  {access&&<div className="notice">This account email stays enabled. Use Insert variable to add a link to selected text or a new link at the cursor. The preview uses example addresses.</div>}
   {custom&&<div className="settings-fields">
    <label>Template name<input required maxLength={80} disabled={busy} value={title} onChange={e=>setTitle(e.target.value)}/></label>
-   <label>Send when<select required disabled={busy} value={event} onChange={e=>setEvent(e.target.value)}><option value="">Choose an event</option>{order.map(k=><option key={k} value={k}>{events[k]}</option>)}</select></label>
+   <label>Send when<select required disabled={busy} value={event} onChange={e=>setEvent(e.target.value)}><option value="">Choose an event</option>{order.filter(k=>!accessEvents.includes(k)).map(k=><option key={k} value={k}>{events[k]}</option>)}</select></label>
   </div>}
   <label>Subject<input ref={subjectRef} value={subject} onFocus={()=>{last.current='subject'}} onChange={e=>setSubject(e.target.value)} maxLength={180} required disabled={busy}/></label>
   <div>
@@ -138,15 +150,20 @@ function TemplateForm({template:t,busy,onSave,cancel}:Props&{template:Row,cancel
     </div>
     <p className="mail-hint">Insert into <strong>{target}</strong> at the cursor. Dates and times use UTC.</p>
     {warning&&<p role="alert" className="error">{warning}</p>}
+    {access&&<section>
+     <h4 className="settings-vars-caption">Links for {events[event]}</h4>
+     <div className="settings-vars">{fields.map(k=><button type="button" key={k} disabled={busy||target==='Subject'} onClick={()=>insert('{{'+k+'}}')}>{'{{'+k+'}}'}</button>)}</div>
+     <small className="mail-hint">{target==='Subject'?'Select the email message to insert a link.':code?'Insert inside the href quotes of a link, or place on its own.':'Select text in Visual mode to turn it into a link.'}</small>
+    </section>}
     {Object.entries({
      Client:['client_name','first_name','last_name','client_email','client_country','client_id','client_status','registration_date'],
      'Portal and time':['portal_name','current_date','current_time','current_year'],
-     Account:['account_name','account_type']
+     ...(!access?{[event.startsWith('ticket_')?'Support':event.startsWith('funding_')?'Funding':'Account']:fields.length?fields:['account_name','account_type']}:{} as Record<string,string[]>)
     }).map(([group,keys])=><section key={group}>
      <h4 className="settings-vars-caption">{group}</h4>
      <div className="settings-vars">{keys.map(k=><button key={k} type="button" title={examples[k]||'Available for account events'} disabled={busy||!examples[k]} onClick={()=>insert('{{'+k+'}}')}>{'{{'+k+'}}'}</button>)}</div>
     </section>)}
-    {!account&&<small className="mail-hint">Account variables are available for live and demo account events.</small>}
+    {!access&&!fields.length&&<small className="mail-hint">Account variables are available for live and demo account events.</small>}
    </div>
   </dialog>
   <div className="email-preview"><span>Sample preview</span><h4>{preview(subject)}</h4><MailPreview html={preview(body)}/></div>

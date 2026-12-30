@@ -83,3 +83,14 @@ test('All account emails use the same transport with one-time links in HTML and 
   await assert.rejects(()=>deliverAuthMail(c,'https://portal.example.com',kind,link,()=>({async sendMail(){throw Error('send failed')}})),/send failed/);
  }
 });
+test('Access links are scoped to their messages and personalized in one pass',async()=>{
+ const {templateIssue,renderAccess}=await import('../lib/access-content.mjs');
+ const code='email_verification',subject='Verify {{first_name}}',body='<p>{{client_name}}</p><a style="color:blue" href="{{verification_link}}">Open</a>';
+ assert.equal(templateIssue(code,subject,body),'');
+ for(const b of ['<img src="https://example.com/{{verification_link}}">','<a href="https://example.com/{{verification_link}}">x</a>','{{invitation_link}}','Missing'])assert.ok(templateIssue(code,subject,b));
+ assert.ok(templateIssue(code,'{{verification_link}}',body));
+ const out=renderAccess(code,{subject,body,name:'Ali <b> {{verification_link}}'},{},'https://example.org','https://example.org/#kind=signup&token=private');
+ assert.match(out.body,/Ali &lt;b&gt; {{verification_link}}/);
+ assert.equal(out.subject,'Verify Ali');assert.equal(out.body.split('private').length,2);
+ assert.equal(templateIssue(code,subject,'<p>{{verification_link}}</p>'),'');
+});

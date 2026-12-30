@@ -419,3 +419,33 @@ test('Account email throttle is service-only and counts repeated sends',async()=
  await as(null,'service_role');assert.equal(await allow(),true);assert.equal(await allow(),false);
  assert.equal(await allow('recovery'),true);assert.equal(await allow('other'),false);
 });
+test('Editable account mail stays private, with opt-in support and funding triggers',async()=>{
+ await owner();
+ await pg.exec(await readFile(new URL('../supabase/migrations/0011_message_templates.sql',import.meta.url),'utf8'));
+ const id=crypto.randomUUID();await addUser(id,'activity@example.com','Client Example');
+ const read=()=>result("select public.aj_access_template('password_reset',$1) as t",[id]);
+ const save=t=>result('select public.aj_save_template($1::jsonb)',[JSON.stringify(t)]);
+ await as(admin);
+ const rows=await result("select * from public.aj_email_templates where event_code=code");
+ assert.equal(rows.length,15);
+ const reset=rows.find(t=>t.code==='password_reset');
+ await assert.rejects(()=>save({...reset,body:'Missing'}),/aj_access_template/);
+ await assert.rejects(()=>save({...reset,enabled:false}),/aj_access_template/);
+ await save({...reset,subject:'Your link',body:'<a href="{{password_reset_link}}">Reset</a>'});
+ await assert.rejects(read,/permission denied/);
+ for(const t of rows.filter(t=>/^(funding_|ticket_)/.test(t.code))){assert.equal(t.enabled,false);await save({...t,enabled:true})}
+ await as(null,'service_role');
+ const [{t}]=await read();assert.equal(t.subject,'Your link');assert.equal(t.name,'Client Example');
+ await owner();
+ await pg.query("insert into public.aj_tickets(user_id,subject,message,account_type) values($1,'Help <a>','message','demo')",[id]);
+ await pg.query("update public.aj_tickets set reply='Private reply' where user_id=$1",[id]);
+ await pg.query("insert into public.aj_requests(user_id,kind,amount,account_type) values($1,'Deposit',1540,'demo')",[id]);
+ await pg.query("update public.aj_requests set status='Approved' where user_id=$1",[id]);
+ const sent=await result("select template_code, body from public.aj_email_outbox where user_id=$1 and template_code in ('ticket_received','ticket_reply','funding_received','funding_status','email_verification','password_reset','password_changed','client_invitation')",[id]);
+ assert.equal(sent.length,4);
+ for(const row of sent){
+  assert.doesNotMatch(row.body,/Private reply|{{/);
+  if(row.template_code.startsWith('ticket'))assert.match(row.body,/Help &lt;a&gt;/);
+  else assert.match(row.body,/USD 15.40/);
+ }
+});
