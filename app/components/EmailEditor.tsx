@@ -1,7 +1,7 @@
 'use client';
 import React,{useRef,useState,useEffect} from 'react';
 import DOMPurify from 'dompurify';
-import {Save,Plus,Bold,Italic,Underline,List,ListOrdered,Link2,Unlink,AlignLeft,AlignCenter,AlignRight,RemoveFormatting} from 'lucide-react';
+import {Braces,X,Save,Plus,Bold,Italic,Underline,List,ListOrdered,Link2,Unlink,AlignLeft,AlignCenter,AlignRight,RemoveFormatting} from 'lucide-react';
 
 type Row=Record<string,any>;
 type Props={busy:boolean,onSave:(data:Row)=>void};
@@ -78,13 +78,35 @@ function TemplateForm({template:t,busy,onSave,cancel}:Props&{template:Row,cancel
   doc.body.focus();doc.execCommand('styleWithCSS',false,'true');doc.execCommand(cmd,false,value);
   setBody(doc.body.innerHTML);last.current='body';
  }
- function insert(v:string){
+ const picker=useRef<HTMLDialogElement>(null);
+ const cursor=useRef<{heading:boolean,start:number,end:number,range?:Range}>({heading:false,start:0,end:0});
+ const [target,setTarget]=useState('Email message');
+ const [warning,setWarning]=useState('');
+ function openVariables(){
   const heading=last.current==='subject';
-  if(!heading&&!code)return command('insertText',v);
+  const field=heading?subjectRef.current:source.current;
+  const sel=frame.current?.contentDocument?.getSelection();
+  cursor.current={heading,start:field?.selectionStart??0,end:field?.selectionEnd??0,
+   range:sel?.rangeCount?sel.getRangeAt(0).cloneRange():undefined};
+  setWarning('');setTarget(heading?'Subject':code?'HTML code':'Email message');
+  picker.current?.showModal();
+ }
+ function insert(v:string){
+  const {heading,start,end,range}=cursor.current;
+  if(heading&&subject.length-end+start+v.length>180){
+   setWarning('Shorten the subject to make room for this variable.');return;
+  }
+  picker.current?.close();
+  if(!heading&&!code){
+   const doc=frame.current?.contentDocument;
+   doc?.body.focus();
+   const selection=doc?.getSelection();
+   if(range&&selection){selection.removeAllRanges();selection.addRange(range)}
+   return command('insertText',v);
+  }
   const field=heading?subjectRef.current:source.current;if(!field)return;
-  const start=field.selectionStart??field.value.length,end=field.selectionEnd??start;
   const next=field.value.slice(0,start)+v+field.value.slice(end);
-  if(heading&&next.length>180)return;
+
   (heading?setSubject:setBody)(next);
   requestAnimationFrame(()=>{field.focus();field.setSelectionRange(start+v.length,start+v.length)});
  }
@@ -107,10 +129,26 @@ function TemplateForm({template:t,busy,onSave,cancel}:Props&{template:Row,cancel
    </div>}
    <small className="mail-hint">{body.length.toLocaleString()} / 60,000 · HTML with inline CSS. External images are hidden in previews.</small>
   </div>
-  <div><p className="settings-vars-caption">Insert a variable at the cursor · Dates and times use UTC</p>
-   <div className="settings-vars">{Object.keys(examples).map(k=><button key={k} type="button" title={examples[k]||'Available for account events'} disabled={busy||!examples[k]} onMouseDown={e=>e.preventDefault()} onClick={()=>insert('{{'+k+'}}')}>{'{{'+k+'}}'}</button>)}</div>
-   {!account&&<small className="mail-hint">Account variables are available for live and demo account events.</small>}
-  </div>
+  <button type="button" className="btn outline variable-trigger" aria-haspopup="dialog" disabled={busy} onMouseDown={e=>e.preventDefault()} onClick={openVariables}><Braces size={17}/>Insert variable</button>
+  <dialog className="variable-picker" aria-labelledby="variable-heading" ref={picker} onClick={e=>{if(e.target===e.currentTarget)picker.current?.close()}}>
+   <div className="variable-content">
+    <div className="settings-form-head">
+     <h3 id="variable-heading">Insert variable</h3>
+     <button type="button" aria-label="Close variables" onClick={()=>picker.current?.close()}><X size={19}/></button>
+    </div>
+    <p className="mail-hint">Insert into <strong>{target}</strong> at the cursor. Dates and times use UTC.</p>
+    {warning&&<p role="alert" className="error">{warning}</p>}
+    {Object.entries({
+     Client:['client_name','first_name','last_name','client_email','client_country','client_id','client_status','registration_date'],
+     'Portal and time':['portal_name','current_date','current_time','current_year'],
+     Account:['account_name','account_type']
+    }).map(([group,keys])=><section key={group}>
+     <h4 className="settings-vars-caption">{group}</h4>
+     <div className="settings-vars">{keys.map(k=><button key={k} type="button" title={examples[k]||'Available for account events'} disabled={busy||!examples[k]} onClick={()=>insert('{{'+k+'}}')}>{'{{'+k+'}}'}</button>)}</div>
+    </section>)}
+    {!account&&<small className="mail-hint">Account variables are available for live and demo account events.</small>}
+   </div>
+  </dialog>
   <div className="email-preview"><span>Sample preview</span><h4>{preview(subject)}</h4><MailPreview html={preview(body)}/></div>
   <div className="settings-footer">
    {t.create?<button type="button" className="btn outline" disabled={busy} onClick={cancel}>Cancel</button>:changed&&<button type="button" className="btn outline" disabled={busy} onClick={()=>{setSubject(t.subject);setTitle(t.title);setEvent(t.event_code??t.code);setBody(original);setEnabled(t.enabled);reset(n=>n+1)}}>Reset changes</button>}

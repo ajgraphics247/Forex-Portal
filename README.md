@@ -38,7 +38,7 @@ In Admin → Email templates, choose an existing template or Add new template. C
 
 Visual supports formatting, colors, lists, alignment and links on selected text. Code accepts HTML fragments with inline CSS up to 60,000 characters. Use absolute HTTPS image URLs. Scripts, unsupported markup and unsafe styles are filtered. Remote images are blocked in the editor and preview. SMTP sends HTML plus a text alternative. Existing plain-text templates remain plain text until edited and saved. Existing queued bodies retain their original format.
 
-Click a variable to insert it at the cursor in the subject or message. The sample preview uses illustrative data. Dates and times use UTC at queue creation. Account name and type apply only to account events. First name uses the first word and last name uses the remaining words. Verify a test client's message in Email outbox before enabling additional templates for production.
+In V10.2.1, place the cursor in the subject, Visual editor or Code editor. Click Insert variable and choose from the popup. Press Escape or use the close button to cancel. This interface update requires no additional SQL after V10.2. The sample preview uses illustrative data. Dates and times use UTC at queue creation. Account name and type apply only to account events. First name uses the first word and last name uses the remaining words. Verify a test client's message in Email outbox before enabling additional templates for production.
 
 ## V9 — automatic SMTP delivery (upgrade from V8/V7)
 
