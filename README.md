@@ -2,6 +2,14 @@
 
 A white-and-blue Forex portal with independent Client, Back Office, and Admin workspaces. There is no public marketing website. Users sign in and register with Supabase Auth, and all portal data is persisted in Supabase PostgreSQL. This replaces the previous local SQLite backend. No real trading or payments are connected. Platform, payment and analytics integrations are saved configuration only. V9 sends transactional emails over SMTP once configured and explicitly enabled.
 
+## Version 10.6 — Email template categories
+
+On V10.5 or V10.5.2 with 0013 installed, back up the database and run only `supabase/migrations/0014_template_categories.sql` once in Supabase SQL Editor. Then deploy the updated project. Earlier databases require the missing numbered migrations in order.
+
+Open Admin → Email templates. Add category creates an empty category. Expand a category to edit its name or delete it. When deleting a category, choose a destination for its contents or leave them in Uncategorized. The confirmation count includes all its templates, even when search filters the list. Uncategorized is a reserved fallback and disappears when empty.
+
+Select any template and use Move template to change its category immediately. This leaves the subject, design, status, event and unsaved message edits alone. New templates have a Category selector separate from Send when. Categories organize the list only. They never change delivery or trigger mail. Changes are restricted to active admins and logged.
+
 ## Version 10.5 — Blue and white email designs
 
 1. Back up the database. On V10.4 with 0012 installed, deploy the new project first so queued messages can resolve the portal address. Keep existing SMTP settings. Use AJ_PORTAL_ORIGIN for your own HTTPS domain, or the existing Vercel production origin. Older versions need any missing numbered migrations in order.
@@ -144,7 +152,7 @@ There is one sign-in page and one portal URL for all roles. There is no Admin bu
 
 1. Sign in at https://supabase.com/dashboard and create a dedicated project for AJ Portal.
 2. Open **SQL Editor → New query**.
-3. Open the included file `supabase/migrations/0001_aj_portal.sql`. Copy its complete contents into the editor and click **Run** once. Next run `supabase/migrations/0002_separate_workspaces.sql`, then `supabase/migrations/0003_live_accounts.sql`, then `supabase/migrations/0004_admin_workspace_switch.sql`, then `supabase/migrations/0005_kyc_verification.sql`, then `supabase/migrations/0006_staff_permissions_and_settings.sql`, then `supabase/migrations/0007_smtp_delivery.sql`, then `supabase/migrations/0008_email_editor.sql`, then `supabase/migrations/0009_admin_smtp.sql`, then `supabase/migrations/0010_auth_mail.sql`, then `supabase/migrations/0011_message_templates.sql`, then `supabase/migrations/0012_template_library.sql`, then `supabase/migrations/0013_branded_emails.sql`, each once in a new SQL query.
+3. Open the included file `supabase/migrations/0001_aj_portal.sql`. Copy its complete contents into the editor and click **Run** once. Next run `supabase/migrations/0002_separate_workspaces.sql`, then `supabase/migrations/0003_live_accounts.sql`, then `supabase/migrations/0004_admin_workspace_switch.sql`, then `supabase/migrations/0005_kyc_verification.sql`, then `supabase/migrations/0006_staff_permissions_and_settings.sql`, then `supabase/migrations/0007_smtp_delivery.sql`, then `supabase/migrations/0008_email_editor.sql`, then `supabase/migrations/0009_admin_smtp.sql`, then `supabase/migrations/0010_auth_mail.sql`, then `supabase/migrations/0011_message_templates.sql`, then `supabase/migrations/0012_template_library.sql`, then `supabase/migrations/0013_branded_emails.sql`, then `supabase/migrations/0014_template_categories.sql`, each once in a new SQL query.
 4. In the project's **Connect** dialog or **Settings → API Keys**, copy the Project URL and **publishable** key (or the legacy anon key). Do not use secret or service_role keys. Ordinary sign-in and portal operations use the publishable key; only the optional staff client invitation endpoint requires a separate server-only secret key (see section 9).
 5. Under Authentication, enable email/password sign-ups and email confirmation. Supabase Auth creates each ordinary client profile automatically through the included database trigger.
 

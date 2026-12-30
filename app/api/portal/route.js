@@ -16,7 +16,7 @@ const emailOf=v=>text(v,254).toLowerCase();
 const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const validPassword=v=>typeof v==='string'&&v.length>=12&&v.length<=128;
 const workspaceRoles={client:'client','back-office':'back_office',admin:'admin'};
-const workspaceActions={client:new Set(['profile','account','request','ticket']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client']),admin:new Set(['profile','user-status','user-role','staff-permissions','save-email-template','template-test','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry'])};
+const workspaceActions={client:new Set(['profile','account','request','ticket']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client']),admin:new Set(['profile','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry'])};
 // Default to the role returned by the verified database profile; explicit legacy requests still enforce exact role.
 const capabilityForAction={'request-status':'funding_review','review-live-account':'account_review','review-kyc':'kyc_review','reply':'support_manage','signal':'signals_manage','delete-signal':'signals_manage','staff-create-account':'account_create','invite-client':'client_create'};
 const workspaceOf=request=>new URL(request.url).searchParams.get('workspace')||'auto';
@@ -114,7 +114,9 @@ export async function GET(request){
    query(s.from('aj_integrations').select('*').order('category')),
    query(s.from('aj_email_outbox').select('id,user_id,template_code,recipient,subject,body,is_html,status,created,attempts,next_attempt_at,last_attempt_at,sent_at,last_error').order('created',{ascending:false}).order('id',{ascending:false}).limit(100))
   ]);
-  return json({...result,admin:{users,audit,staffPermissions,templates,integrations,outbox,smtp:await adminSmtp(),invitesConfigured:Boolean(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)}});
+  const categories=await s.from('aj_template_categories').select('id,name').order('position');
+  if(categories.error&&!['PGRST205','42P01'].includes(categories.error.code))throw categories.error;
+  return json({...result,admin:{users,audit,staffPermissions,templates,categories:categories.data,integrations,outbox,smtp:await adminSmtp(),invitesConfigured:Boolean(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)}});
  } catch(e){return fail(e)}
 }
 async function prepareAuthMail(request,email,kind){
@@ -233,6 +235,11 @@ export async function POST(request){
    if(issue)return json({error:issue},400);
    return json({ok:true,message:'Mail server settings saved.'});
   }
+  if(action==='template-category'){
+   const {error}=await s.rpc('aj_manage_template_category',{p:data});
+   if(error)return json({error:error.code==='P0001'?error.message:'Unable to update categories. Check migration 0014.'},400);
+   return json({ok:true});
+  }
   if(action==='template-test'){
    let draft;
    try{draft=draftTest(data)}catch(e){return json({error:e.message},400)}
@@ -273,7 +280,7 @@ export async function POST(request){
    const issue=templateIssue(String(data.event_code||data.code||''),String(data.subject||''),body);
    if(issue)return json({error:issue},400);
    if(!body.replace(/<[^>]*>|&nbsp;/gi,'').trim()&&!body.includes('<img '))return json({error:'Enter an email message.'},400);
-   const {error}=await s.rpc('aj_save_template',{p:{...data,body}});
+   const {error}=await s.rpc(data.create===true&&Object.hasOwn(data,'category_id')?'aj_create_categorized_template':'aj_save_template',{p:{...data,body}});
    if(error)return json({error:error.code==='P0001'?error.message:'Could not save template. Check migration 0008.'},400);
    return json({ok:true});
   }

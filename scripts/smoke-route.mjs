@@ -57,6 +57,8 @@ const mock=createServer(async(req,r)=>{
   if(u.pathname==='/rest/v1/rpc/aj_complete_invite'){profile.invite_pending=false;return res(r,null);}
   if(u.pathname==='/rest/v1/aj_staff_permissions')return res(r,[]);
   if(u.pathname==='/rest/v1/aj_integrations')return res(r,[{category:'mail',provider:'',settings:{}}]);
+  if(u.pathname==='/rest/v1/aj_template_categories')return res(r,[{id:uid,name:'Account'}]);
+  if(u.pathname==='/rest/v1/rpc/aj_manage_template_category')return res(r,null);
   if(u.pathname==='/rest/v1/aj_email_templates')return res(r,[{code:'welcome',title:'Welcome',subject:'Welcome',body:'Hello',enabled:true}]);
   if(u.pathname==='/rest/v1/aj_email_outbox')return res(r,[]);
   if(u.pathname==='/rest/v1/rpc/aj_back_office_access')return switchMigration?res(r,profile.status==='active'&&['admin','back_office'].includes(profile.role)):res(r,{code:'PGRST202',message:'Missing function'},404);
@@ -176,6 +178,7 @@ try{
  staffPermissions=['client_create','account_create'];
  assert.equal((await call('POST',{action:'invite-client',name:'Existing Client',email:user.email,country:'Pakistan'},'auto')).status,409);assert.equal(inviteCalls,0);
  const invitation=await call('POST',{action:'invite-client',name:'Invited Client',email:'invited@example.invalid',country:'Pakistan',initialAccount:'live'},'auto');assert.equal(invitation.status,201,JSON.stringify(invitation.data));assert.equal(invitation.data.clientId,invitedId);assert.equal(inviteCalls,1);assert.match(local.messages.at(-1),/Custom client_invitation Test/i);assert.ok(accounts.some(a=>a.user_id===invitedId&&a.account_type==='live'&&a.status==='Pending'));
+ assert.equal((await call('POST',{action:'template-category',operation:'create',name:'Test'},'auto')).status,403);
  assert.equal((await call('POST',{action:'template-test'},'auto')).status,403);
  assert.equal((await call('POST',{action:'smtp-save'},'auto')).status,403);
  assert.equal((await call('POST',{action:'save-integration',category:'mail'},'auto')).status,403);assert.equal((await call('POST',{action:'smtp-test'},'auto')).status,403);assert.equal((await call('POST',{action:'smtp-process'},'auto')).status,403);assert.equal((await call('POST',{action:'smtp-retry',id:'00000000-0000-4000-8000-000000000099'},'auto')).status,403);
@@ -184,6 +187,8 @@ try{
  profile.role='admin';
  const ownerLogin=await call('POST',{action:'login',email:user.email,password:'Fake-test-1234!'},'auto');assert.equal(ownerLogin.status,200);
  const ownerAuto=await call('GET',undefined,'auto');assert.equal(ownerAuto.data.profile.role,'admin');assert.equal(ownerAuto.data.workspace,'admin');assert.ok(ownerAuto.data.admin);assert.equal(ownerAuto.data.backOffice,undefined);assert.equal(ownerAuto.data.accounts,undefined);assert.equal(ownerAuto.data.kycDocuments,undefined);assert.equal(ownerAuto.data.admin.templates.length,1);assert.equal(ownerAuto.data.admin.integrations.length,1);assert.equal((await call('POST',{action:'save-email-template',code:'welcome',body:'<p>Hello</p>'},'auto')).status,200);assert.equal((await call('POST',{action:'save-integration',category:'platform'},'auto')).status,200);assert.equal((await call('POST',{action:'save-integration',category:'mail'},'auto')).status,400);assert.equal(ownerAuto.data.admin.smtp.ready,true);assert.equal(ownerAuto.data.admin.smtp.password,undefined);assert.equal((await call('POST',{action:'smtp-process'},'auto')).status,200);assert.equal((await fetch(base+'/api/kyc?document='+docId,{headers:authHeaders()})).status,403);
+ assert.equal(ownerAuto.data.admin.categories[0].name,'Account');
+ assert.equal((await call('POST',{action:'template-category',operation:'create',name:'Test'},'auto')).status,200);
  const draft={action:'template-test',event_code:'withdrawal_received',recipient:'check@example.com',subject:'Draft {{first_name}}',body:'<b>Test {{request_amount}}</b>'};
  assert.equal((await call('POST',{...draft,recipient:'a@example.com,b@example.com'},'auto')).status,400);
  assert.equal((await call('POST',{...draft,body:'{{invalid}}'},'auto')).status,400);

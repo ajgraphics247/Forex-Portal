@@ -3,9 +3,10 @@ import {brandedEmail} from '../../lib/brand-emails.mjs';
 import React,{useRef,useState,useEffect} from 'react';
 import {groups,extraEvents,examplesFor,testOnly,fieldFor,accessEvents,directFields,eventFields} from '../../lib/template-fields.mjs';
 import DOMPurify from 'dompurify';
-import {Send,Braces,X,Save,Plus,Bold,Italic,Underline,List,ListOrdered,Link2,Unlink,AlignLeft,AlignCenter,AlignRight,RemoveFormatting} from 'lucide-react';
+import {FolderPlus,FolderInput,Pencil,Trash2,ChevronDown,Search,Send,Braces,X,Save,Plus,Bold,Italic,Underline,List,ListOrdered,Link2,Unlink,AlignLeft,AlignCenter,AlignRight,RemoveFormatting} from 'lucide-react';
 
 type Row=Record<string,any>;
+type Category={id:string,name:string};
 type Props={adminEmail:string,busy:boolean,onSave:(data:Row)=>void};
 const events:Record<string,string>={...extraEvents,email_verification:'Email Verification',password_reset:'Password Reset',client_invitation:'Client Invitation',password_changed:'Password Changed',ticket_received:'Support Ticket Received',ticket_reply:'Support Reply',funding_received:'Funding Request Received',funding_status:'Funding Status Update',welcome:'Welcome email',live_created:'Live account created',demo_created:'Demo account created',live_approved:'Live application approved',live_rejected:'Live application rejected',kyc_verified:'KYC verified',kyc_rejected:'KYC document rejected'};
 const order=Object.values(groups).flat();
@@ -21,30 +22,126 @@ export function MailPreview({html}:{html:string}){
 function asHtml(t:Row):string{
  return t.is_html?t.body:t.body.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replace(/\r?\n/g,'<br>');
 }
-export function EmailTemplateEditor({templates,busy,onSave,adminEmail}:Props&{templates:Row[]}){
+export function EmailTemplateEditor({templates,categories,reload,busy,onSave,adminEmail}:Props&{templates:Row[],categories?:Category[]|null,reload:()=>Promise<boolean>}){
  const rank=(s:string)=>order.includes(s)?order.indexOf(s):order.length;
  const list=[...templates].sort((a,b)=>rank(a.code)-rank(b.code));
  const [selected,select]=useState(''),[draft,setDraft]=useState<Row>();
  const active=list.find(t=>t.code===selected)||draft||list[0];
+ const [query,setQuery]=useState('');
+ const [open,setOpen]=useState<string|null>(null);
+ const [matchOpen,setMatchOpen]=useState<string|null>(null);
+ const searchBox=useRef<HTMLInputElement>(null),panel=useRef<HTMLDivElement>(null);
+ const prefix=React.useId();
+ const term=query.trim().toLowerCase();
+ const choices:Category[]=[...(categories||[]),{id:'',name:'Uncategorized'}];
+ const legacy=Object.entries({...groups,'Custom templates':[] as string[]}).map(([name,keys])=>({name,id:name,rows:list.filter(t=>keys.length?keys.includes(t.code):!order.includes(t.code))})).filter(g=>g.rows.length);
+ const all=categories?choices.map(c=>({...c,rows:list.filter(t=>(t.category_id||'')===c.id)})).filter(g=>g.id||g.rows.length):legacy;
+ const sections=all.map(({name,rows,id:categoryId},index)=>({
+  name,categoryId,id:prefix+'-'+index,total:rows.length,
+  rows:rows.filter(t=>!term||[name,t.title,t.subject].some(value=>String(value||'').toLowerCase().includes(term)))
+ })).filter(g=>!term||g.rows.length||g.name.toLowerCase().includes(term));
+ const dialog=useRef<HTMLDialogElement>(null);
+ const [edit,setEdit]=useState<Row>({}),[saving,setSaving]=useState(false),[issue,setIssue]=useState('');
+ const [draftCategory,setDraftCategory]=useState('');
+ const categoryName=(id:string)=>choices.find(c=>c.id===id)?.name||'Uncategorized';
+ function manage(operation:string,id:string,name:string,count=0){
+  setEdit({operation,id,previous:name,name:operation==='rename'?name:'',count,destination:id?'':categories?.[0]?.id||'',code:active?.code});
+  setIssue('');dialog.current?.showModal();
+ }
+ async function commitCategory(e:React.FormEvent){
+  e.preventDefault();if(saving)return;
+  setSaving(true);setIssue('');
+  try{
+   const response=await fetch('/api/portal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'template-category',...edit,name:edit.name.trim()})});
+   const result=await response.json();
+   if(!response.ok)throw Error(result.error);
+   if(!await reload())throw Error('Saved. Refresh the page to see the new categories.');
+   if(edit.operation==='delete'&&draftCategory===edit.id)setDraftCategory(edit.destination);
+   search('');
+   setOpen(['move','delete'].includes(edit.operation)?categoryName(edit.destination):edit.name.trim());
+   dialog.current?.close();
+  }catch(error:any){setIssue(error.message||'Unable to update categories.')}
+  finally{setSaving(false)}
+ }
+ const current=sections.find(section=>section.rows.includes(active));
+ const expanded=term?(matchOpen??sections[0]?.name):(open??current?.name??sections[0]?.name);
+ useEffect(()=>{
+  const listPanel=panel.current;
+  const heading=listPanel?.querySelector<HTMLElement>('.mail-category[aria-expanded="true"]');
+  if(!listPanel||!heading)return;
+  const top=heading.getBoundingClientRect().top-listPanel.getBoundingClientRect().top;
+  const height=heading.closest('section')?.getBoundingClientRect().height??0;
+  if(top<0||top+height>listPanel.clientHeight)listPanel.scrollTop+=top-2;
+ },[expanded,term,templates]);
+ const count=sections.reduce((total,section)=>total+section.rows.length,0);
+ function search(value:string){
+  setQuery(value);setMatchOpen(null);
+  if(panel.current)panel.current.scrollTop=0;
+ }
+ function toggle(name:string){
+  (term?setMatchOpen:setOpen)(expanded===name?'':name);
+ }
  function add(){
   const code='custom_'+crypto.randomUUID();
+  setDraftCategory(choices.find(c=>c.name===expanded)?.id||'');search('');
   setDraft({code,title:'',enabled:false,event_code:'',subject:'',body:'',is_html:true,create:true});select(code);
  }
  return <div className="settings-split mail-layout">
+  <dialog ref={dialog} className="variable-picker draft-test" aria-labelledby="category-heading" onCancel={e=>{if(saving)e.preventDefault()}}>
+   <form key={edit.operation+edit.id} className="settings-form variable-content" onSubmit={commitCategory}>
+    <div className="settings-form-head"><h3 id="category-heading">{edit.operation==='move'?'Move template':edit.operation==='delete'?'Delete category':edit.operation==='rename'?'Edit category':'Add category'}</h3>
+     <button type="button" aria-label="Close category dialog" disabled={saving} onClick={()=>dialog.current?.close()}><X size={18}/></button>
+    </div>
+    {edit.operation==='delete'&&<p className="category-info">Delete <strong>{edit.previous}</strong>? {edit.count?('All '+edit.count+' templates will be moved. No templates will be deleted.'):'This category is empty.'}</p>}
+    {edit.operation==='move'&&<p className="category-info">Move <strong>{active?.title}</strong> from {edit.previous}. The email and delivery event will stay the same.</p>}
+    {['create','rename'].includes(edit.operation)?<label>Category name<input autoComplete="off" disabled={saving} required maxLength={60} value={edit.name} onChange={e=>setEdit({...edit,name:e.target.value})}/></label>:
+     (edit.operation==='move'||edit.count>0)&&<label>Move to<select disabled={saving} value={edit.destination} onChange={e=>setEdit({...edit,destination:e.target.value})}>
+      {choices.filter(c=>c.id!==edit.id).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+     </select></label>}
+    {issue&&<p className="error" role="alert">{issue}</p>}
+    <div className="settings-footer"><button className="btn outline" type="button" disabled={saving} onClick={()=>dialog.current?.close()}>Cancel</button>
+     <button type="submit" className={'btn '+(edit.operation==='delete'?'category-danger':'blue')} disabled={saving||(['create','rename'].includes(edit.operation)&&!edit.name?.trim())}>{saving?'Saving…':edit.operation==='delete'?'Delete category':edit.operation==='move'?'Move template':edit.operation==='rename'?'Save name':'Create category'}</button></div>
+   </form>
+  </dialog>
   <nav className="settings-list mail-list" aria-label="Email templates">
+   <div className="mail-search">
+    <Search size={16} aria-hidden="true"/>
+    <input type="search" ref={searchBox} aria-label="Search email templates" placeholder="Search templates…" value={query}
+     onChange={e=>search(e.target.value)} onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();search('')}}}/>
+    {query&&<button type="button" aria-label="Clear template search" onClick={()=>{search('');searchBox.current?.focus()}}><X size={15}/></button>}
+   </div>
    <button type="button" className="mail-add" disabled={busy||active?.create} onClick={add}><Plus size={17}/>Add new template</button>
-   <div className="mail-sections">
-   {Object.entries({...groups,'Custom templates':[] as string[]}).map(([name,keys])=>{
-    const rows=list.filter(t=>keys.length?keys.includes(t.code):!order.includes(t.code));
-    return rows.length?<section key={name}><h4>{name}</h4>
-     {rows.map(t=><button key={t.code} type="button" disabled={busy} aria-current={active===t?'true':undefined} className={active===t?'selected-template':''} onClick={()=>{select(t.code);setDraft(undefined)}}>
+   {categories?<button type="button" className="category-add" disabled={busy} onClick={()=>manage('create','','')}><FolderPlus size={16}/>Add category</button>:<small className="mail-count">Apply migration 0014 to manage categories.</small>}
+   {term&&<div className="mail-count" role="status">{count?count+' matching template'+(count===1?'':'s'):'No matching templates. Try another search.'}</div>}
+   <div className="mail-sections" ref={panel}>
+   {sections.map(({name,rows,id,categoryId,total})=><section key={name}>
+    <h4><button type="button" className="mail-category" aria-expanded={expanded===name} aria-controls={id} onClick={()=>toggle(name)}>
+     <span>{name}</span><strong aria-hidden="true">{rows.length}</strong><ChevronDown size={16} aria-hidden="true"/>
+    </button></h4>
+    <div id={id} hidden={expanded!==name}>
+     {categories&&categoryId&&<div className="category-tools">
+      <button type="button" disabled={busy} onClick={()=>manage('rename',categoryId,name)}><Pencil size={14}/>Edit</button>
+      <button type="button" disabled={busy} onClick={()=>manage('delete',categoryId,name,total)}><Trash2 size={14}/>Delete</button>
+     </div>}
+     {!total&&<p className="mail-count">No templates yet.</p>}
+     {rows.map(t=><button key={t.code} type="button" disabled={busy} aria-current={active===t?'true':undefined} className={active===t?'selected-template':''} onClick={()=>{select(t.code);setOpen(name);setDraft(undefined)}}>
       <b>{t.title}</b><small className={t.enabled?'template-enabled':''}>{testOnly(t.code)?'Test only':t.enabled?'Enabled':'Disabled'}</small>
      </button>)}
-    </section>:null
-   })}
+    </div>
+   </section>)}
    </div>
   </nav>
-  {active&&<TemplateForm adminEmail={adminEmail} key={active.code+'-'+active.updated} template={active} busy={busy} onSave={onSave} cancel={()=>{setDraft(undefined);select('')}}/>}
+  <div className="mail-editor-column">
+  {categories&&active&&!active.create&&<div className="category-current">
+   <span>Category <strong>{categoryName(active.category_id||'')}</strong></span>
+   <button type="button" className="btn outline" disabled={busy||(!categories.length&&!active.category_id)} onClick={()=>manage('move',active.category_id||'',categoryName(active.category_id||''))}><FolderInput size={16}/>Move template</button>
+  </div>}
+  {categories&&active?.create&&<div className="settings-form category-draft"><label>Category<select disabled={busy} value={draftCategory} onChange={e=>setDraftCategory(e.target.value)}>{choices.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label></div>}
+  {active&&<TemplateForm adminEmail={adminEmail} key={active.code+'-'+active.updated} template={active} busy={busy} onSave={v=>{
+   if(v.create&&categories){setOpen(categoryName(draftCategory));search('');onSave({...v,category_id:draftCategory});return}
+   onSave(v);
+  }} cancel={()=>{setDraft(undefined);select('');setOpen(null)}}/>}
+  </div>
  </div>
 }
 const tools=[
