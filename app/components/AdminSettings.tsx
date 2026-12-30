@@ -1,5 +1,5 @@
 'use client';
-import React,{useRef,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import './admin-settings.css';
 import {Mail,Save,ShieldCheck,LockKeyhole,Server,Info,Plus} from 'lucide-react';
 type Row=Record<string,any>;
@@ -31,22 +31,36 @@ export const adminControls=[
  {key:'analytics',label:'Analytics integration',desc:'Save analytics provider settings.'},
  {key:'audit_log',label:'Audit log',desc:'Read the record of staff and admin actions.'}
 ];
-function ControlList({title,items,selected,busy,onChange}:{title:string,items:{key:string,label:string,desc:string}[],selected:string[],busy:boolean,onChange:(v:string[])=>void}){
- return <><h4 style={{margin:0}}>{title}</h4>
-  <label className="permission-all"><input type="checkbox" disabled={busy} checked={selected.length===items.length} onChange={e=>onChange(e.target.checked?items.map(p=>p.key):[])}/><span>Select all {title}</span></label>
-  <div className="permission-list" style={{maxHeight:'none',overflow:'visible'}}>{items.map(p=><label key={p.key} className={'permission-choice '+(selected.includes(p.key)?'chosen':'')}><input type="checkbox" checked={selected.includes(p.key)} disabled={busy} onChange={e=>onChange(e.target.checked?[...selected,p.key]:selected.filter(x=>x!==p.key))}/><span><b>{p.label}</b><small>{p.desc}</small></span></label>)}</div></>
+function ControlList({title,items,selected,busy,onChange}:{title:string,items:readonly {key:string,label:string,desc:string}[],selected:string[],busy:boolean,onChange:(v:string[])=>void}){
+ const allRef=useRef<HTMLInputElement>(null);
+ const count=items.filter(p=>selected.includes(p.key)).length;
+ const all=count===items.length;
+ useEffect(()=>{if(allRef.current)allRef.current.indeterminate=count>0&&!all},[count,all]);
+ return <section className="permission-group" aria-label={title}>
+  <div className="permission-group-heading"><h3>{title}</h3><span className="permission-count">{count} / {items.length}</span></div>
+  <label className="permission-all"><input ref={allRef} type="checkbox" disabled={busy} checked={all} onChange={e=>onChange(e.target.checked?items.map(p=>p.key):[])}/><span>Select all {title}</span></label>
+  <div className="permission-list">{items.map(p=><label key={p.key} className={'permission-choice '+(selected.includes(p.key)?'chosen':'')}><input type="checkbox" checked={selected.includes(p.key)} disabled={busy} onChange={e=>onChange(e.target.checked?[...selected,p.key]:selected.filter(x=>x!==p.key))}/><span><b>{p.label}</b><small>{p.desc}</small></span></label>)}</div>
+ </section>
 }
 export function StaffPermissionEditor({person,initial,limits,canAdmin,busy,onSave,onSaveAdmin,onCancel}:{person:Row,initial:string[],limits?:Row,canAdmin:boolean,busy:boolean,onSave:(permissions:string[])=>void,onSaveAdmin:(sections:string[],permissions:string[])=>void,onCancel:()=>void}){
- const everyAdmin=adminControls.map(p=>p.key),everyStaff=staffPermissions.map(p=>p.key),isAdmin=person.role==='admin';
- const [sections,setSections]=useState<string[]>(isAdmin?(limits?.sections||everyAdmin):[]);
- const [selected,setSelected]=useState<string[]>(isAdmin?(limits?.permissions||everyStaff):initial);
- const everything=sections.length===everyAdmin.length&&selected.length===everyStaff.length;
- const admin=sections.length>0;
- return <div className="permission-editor"><div className="settings-person"><strong>{person.name}</strong><span>{person.email}</span></div>
-  {canAdmin&&<><label className="permission-all"><input type="checkbox" disabled={busy} checked={everything} onChange={e=>{setSections(e.target.checked?everyAdmin:[]);setSelected(e.target.checked?everyStaff:[])}}/><span><b>All access to both portals</b></span></label>
-  <ControlList title="Admin controls" items={adminControls} selected={sections} busy={busy} onChange={setSections}/></>}
-  <ControlList title="Back Office controls" items={staffPermissions} selected={selected} busy={busy} onChange={setSelected}/>
-  <div className="settings-actions"><button className="btn outline" disabled={busy} onClick={onCancel}>Cancel</button><button className="btn blue" disabled={busy||(!admin&&!selected.length)} onClick={()=>admin?onSaveAdmin(sections,selected):onSave(selected)}><ShieldCheck size={17}/> Save permissions ({sections.length+selected.length})</button></div></div>
+ const everyAdmin=adminControls.map(p=>p.key),everyStaff=staffPermissions.map<string>(p=>p.key),isAdmin=person.role==='admin';
+ const [sections,setSections]=useState<string[]>(()=>canAdmin&&isAdmin?everyAdmin.filter(k=>(limits?.sections??everyAdmin).includes(k)):[]);
+ const [selected,setSelected]=useState<string[]>(()=>everyStaff.filter(k=>(isAdmin?(limits?.permissions??everyStaff):initial).includes(k)));
+ const admin=canAdmin&&sections.length>0;
+ const everything=admin&&sections.length===everyAdmin.length&&selected.length===everyStaff.length;
+ const total=(canAdmin?sections.length:0)+selected.length;
+ return <div className="permission-editor">
+  <div className="settings-person"><strong>{person.name}</strong><span>{person.email}</span></div>
+  <p className="permission-instructions">{canAdmin?'Choose individual Admin and Back Office permissions. Each group can be selected independently.':'Choose the Back Office permissions to grant.'}</p>
+  <div className={'permission-groups'+(canAdmin?'':' single')}>
+   {canAdmin&&<ControlList title="Admin permissions" items={adminControls} selected={sections} busy={busy} onChange={setSections}/>}
+   <ControlList title="Back Office permissions" items={staffPermissions} selected={selected} busy={busy} onChange={setSelected}/>
+  </div>
+  <div className="permission-footer">
+   <div className={'permission-summary'+(everything?' full':'')} role="status">{everything?'Full Admin access to both portals':admin?'Limited Admin access'+(selected.length?' with selected Back Office controls':''):selected.length?'Back Office access only':'Select at least one permission.'}</div>
+   <div className="settings-actions"><button className="btn outline" disabled={busy} onClick={onCancel}>Cancel</button><button className="btn blue" disabled={busy||total===0} onClick={()=>admin?onSaveAdmin(sections,selected):onSave(selected)}><ShieldCheck size={17}/> Save permissions ({total})</button></div>
+  </div>
+ </div>
 }
 export {EmailTemplateEditor} from './EmailEditor';
 export function IntegrationEditor({category,record,busy,onSave}:{category:IntegrationCategory,record?:Row,busy:boolean,onSave:(data:Row)=>void}){

@@ -230,3 +230,31 @@ body:has(.variable-picker[open]) {overflow:hidden}
 }
 .permission-all { display: flex; align-items: center; gap: 10px; font-size: 13px; cursor: pointer; }
 .permission-all input { width: 16px; height: 16px; margin: 0; flex: none; }
+
+/* Staff access: independent, matching Admin and Back Office permission groups. */
+.modal.permissions-modal { max-width: 920px; max-height: calc(100dvh - 40px); }
+.permissions-modal .settings-person { margin-bottom: 0; }
+.permission-instructions { font-size: 13px; color: #65758e; line-height: 1.5; margin: 0; }
+.permission-groups { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; min-width: 0; }
+.permission-groups.single { grid-template-columns: minmax(0,1fr); }
+.permission-group { display: flex; flex-direction: column; gap: 11px; min-width: 0; padding: 12px; border: 1px solid #dfe7f1; border-radius: 10px; background: #f8fafd; }
+.permission-group-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.permission-group-heading h3 { font-size: 15px; color: #243e65; margin: 0; font-weight: 700; }
+.permission-count { font-size: 12px; font-weight: 650; color: #526c93; background: #eaf0fa; border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+.permission-group .permission-all { font-weight: 600; color: #334967; padding: 9px 8px; border-radius: 7px; background: #edf3ff; }
+.permission-group .permission-all input { accent-color: #2463eb; appearance: auto; }
+.permission-group .permission-list { max-height: min(42vh, 360px); overflow-y: auto; overflow-x: hidden; padding: 2px 5px 2px 1px; overscroll-behavior: contain; scrollbar-gutter: stable; align-content: start; }
+.permission-group .permission-choice { background: white; }
+.permission-group .permission-choice.chosen { background: #f1f6ff; }
+.permission-group .permission-choice:hover { border-color: #b9d0ff; }
+.permission-group input:focus-visible { outline: 2px solid #2463eb; outline-offset: 3px; }
+.permission-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: 14px; border-top: 1px solid #dfe7f1; }
+.permission-summary { font-size: 12px; color: #65758e; line-height: 1.5; }
+.permission-summary.full { color: #184a9b; font-weight: 650; }
+.permission-footer .settings-actions { margin-left: auto; }
+@media(max-width: 700px) {
+  .permission-groups { grid-template-columns: minmax(0,1fr); gap: 12px; }
+  .permission-group .permission-list { max-height: 270px; }
+  .modal.permissions-modal { padding: 16px; }
+  .permission-footer { position: sticky; bottom: -16px; background: white; margin: 0 -4px -4px; padding: 12px 4px 7px; z-index: 1; }
+}

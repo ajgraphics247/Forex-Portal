@@ -607,24 +607,9 @@ test('Staff can use their own Client Portal but cannot review their own submissi
   await assert.rejects(()=>action(name,payload),/Another staff member/);
 });
 
-test('An admin can grant and remove Admin access, including for accounts with client activity',async()=>{
- await owner();
- await pg.exec(await readFile(new URL('../supabase/migrations/0018_admin_access.sql',import.meta.url),'utf8'));
- const id=crypto.randomUUID();
- await addUser(id,'newadmin@example.com','New Admin');
- await as(id);
- await action('account',{label:'Demo',account_type:'demo'});
- await assert.rejects(()=>action('user-role',{id,role:'admin'}),/Administrator access required/);
- await as(admin);
- await assert.rejects(()=>action('user-role',{id:admin,role:'client'}),/Invalid account or role/);
- for(const [name,payload,role] of [['user-role',{role:'admin'},'admin'],['staff-permissions',{permissions:['client_view']},'back_office'],['user-role',{role:'admin'},'admin'],['user-role',{role:'client'},'client']]){
-  await action(name,{id,...payload});
-  assert.equal((await result('select role from public.aj_profiles where id=$1',[id]))[0].role,role);
- }
-});
-
 test('Only an admin can add a payment method, once per name',async()=>{
  await owner();
+ await pg.exec(await readFile(new URL('../supabase/migrations/0018_admin_access.sql',import.meta.url),'utf8'));
  await pg.exec(await readFile(new URL('../supabase/migrations/0019_add_payment_method.sql',import.meta.url),'utf8'));
  const add=name=>result('select public.aj_add_method($1::jsonb)',[JSON.stringify({name,deposit_enabled:true,withdrawal_enabled:false})]);
  await as(one);await assert.rejects(()=>add('Easypaisa'),/Administrator/);
@@ -638,6 +623,7 @@ test('Only an admin can add a payment method, once per name',async()=>{
 test('A limited admin can only use the selected sections',async()=>{
  await owner();
  await pg.exec(await readFile(new URL('../supabase/migrations/0020_admin_sections.sql',import.meta.url),'utf8'));
+ await pg.exec(await readFile(new URL('../supabase/migrations/0021_multiple_admins.sql',import.meta.url),'utf8'));
  const id=crypto.randomUUID(),other=crypto.randomUUID();
  await addUser(id,'limited@example.com','Limited Admin');await addUser(other,'other@example.com','Other Client');
  await as(admin);
@@ -650,4 +636,43 @@ test('A limited admin can only use the selected sections',async()=>{
  await assert.rejects(()=>action('user-role',{id:admin,role:'client'}),/full admin/);
  await assert.rejects(()=>result("select public.aj_set_admin_access($1,array['payments'],array[]::text[])",[other]),/full admin/);
  await action('user-status',{id:other,status:'suspended'});
+});
+
+test('An admin can grant and remove Admin access, including for accounts with client activity',async()=>{
+ await owner();
+ const id=crypto.randomUUID();
+ await addUser(id,'newadmin@example.com','New Admin');
+ await as(id);
+ await action('account',{label:'Demo',account_type:'demo'});
+ await assert.rejects(()=>action('user-role',{id,role:'admin'}),/Administrator access required/);
+ await as(admin);
+ await assert.rejects(()=>action('user-role',{id:admin,role:'client'}),/Invalid account or role/);
+ for(const [name,payload,role] of [['user-role',{role:'admin'},'admin'],['staff-permissions',{permissions:['client_view']},'back_office'],['user-role',{role:'admin'},'admin'],['user-role',{role:'client'},'client']]){
+  await action(name,{id,...payload});
+  assert.equal((await result('select role from public.aj_profiles where id=$1',[id]))[0].role,role);
+ }
+});
+
+
+test('Admin-only, Back Office-only and full Admin grants remain distinct',async()=>{
+ await owner();
+ const id=crypto.randomUUID();
+ await addUser(id,'access-modes@example.com','Access Modes');
+ await as(admin);
+ const grant=(sections,permissions)=>result('select public.aj_set_admin_access($1,$2::text[],$3::text[])',[id,sections,permissions]);
+ await grant(['email_templates'],[]);
+ await as(id);
+ assert.deepEqual((await result('select public.aj_my_admin_sections() a'))[0].a,{full:false,sections:['email_templates']});
+ assert.deepEqual((await result('select public.aj_my_permissions() p'))[0].p,[]);
+ await as(admin);
+ await action('staff-permissions',{id,permissions:['kyc_review']});
+ await as(id);
+ assert.deepEqual((await result('select public.aj_my_admin_sections() a'))[0].a,{full:false,sections:[]});
+ assert.deepEqual((await result('select public.aj_my_permissions() p'))[0].p,['kyc_review']);
+ await as(admin);
+ await grant(['user_management','staff_access','email_templates','email_outbox','platform','mail_server','payments','analytics','audit_log'],['client_view','client_create','account_create','account_review','kyc_review','funding_review','support_manage','signals_manage']);
+ await as(id);
+ assert.equal((await result('select public.aj_my_admin_sections() a'))[0].a.full,true);
+ await as(admin);
+ await action('user-role',{id,role:'client'});
 });

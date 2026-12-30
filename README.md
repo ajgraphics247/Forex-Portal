@@ -2,6 +2,12 @@
 
 A white-and-blue Forex portal with independent Client, Back Office, and Admin workspaces. There is no public marketing website. Users sign in and register with Supabase Auth, and all portal data is persisted in Supabase PostgreSQL. This replaces the previous local SQLite backend. No real trading or payments are connected. Platform, payment and analytics integrations are saved configuration only. V9 sends transactional emails over SMTP once configured and explicitly enabled.
 
+## Version 10.13 — Independent permission selection
+
+The Staff access editor shows matching Admin and Back Office permission groups, each with its own Select all checkbox, selection count, and permission cards. Full Admin access is granted only when every permission in both groups is selected. Limited admins can grant Back Office permissions only; the server and database continue to enforce the existing access rules. Existing assignments are preserved when editing, and the staff table shows both selected Admin and Back Office controls.
+
+Apply `supabase/migrations/0021_multiple_admins.sql` once after 0020. It removes the original single-admin index so further Admin assignments can succeed. If upgrading from an older version, apply missing migrations in numeric order through 0021 before deploying.
+
 ## Version 10.12 — Selectable Admin access
 
 Run `supabase/migrations/0020_admin_sections.sql` once after 0019, then deploy. Staff access now lists Admin controls and Back Office controls separately, each with Select all. Existing admins keep full access. Only a full admin can give, edit or remove Admin access.
@@ -179,7 +185,7 @@ There is one sign-in page and one portal URL for all roles. There is no Admin bu
 
 1. Sign in at https://supabase.com/dashboard and create a dedicated project for AJ Portal.
 2. Open **SQL Editor → New query**.
-3. Open the included file `supabase/migrations/0001_aj_portal.sql`. Copy its complete contents into the editor and click **Run** once. Next run `supabase/migrations/0002_separate_workspaces.sql`, then `supabase/migrations/0003_live_accounts.sql`, then `supabase/migrations/0004_admin_workspace_switch.sql`, then `supabase/migrations/0005_kyc_verification.sql`, then `supabase/migrations/0006_staff_permissions_and_settings.sql`, then `supabase/migrations/0007_smtp_delivery.sql`, then `supabase/migrations/0008_email_editor.sql`, then `supabase/migrations/0009_admin_smtp.sql`, then `supabase/migrations/0010_auth_mail.sql`, then `supabase/migrations/0011_message_templates.sql`, then `supabase/migrations/0012_template_library.sql`, then `supabase/migrations/0013_branded_emails.sql`, then `supabase/migrations/0014_template_categories.sql`, then `supabase/migrations/0015_payment_methods.sql`, each once in a new SQL query.
+3. Open the included file `supabase/migrations/0001_aj_portal.sql`. Copy its complete contents into the editor and click **Run** once. Next run `supabase/migrations/0002_separate_workspaces.sql`, then `supabase/migrations/0003_live_accounts.sql`, then `supabase/migrations/0004_admin_workspace_switch.sql`, then `supabase/migrations/0005_kyc_verification.sql`, then `supabase/migrations/0006_staff_permissions_and_settings.sql`, then `supabase/migrations/0007_smtp_delivery.sql`, then `supabase/migrations/0008_email_editor.sql`, then `supabase/migrations/0009_admin_smtp.sql`, then `supabase/migrations/0010_auth_mail.sql`, then `supabase/migrations/0011_message_templates.sql`, then `supabase/migrations/0012_template_library.sql`, then `supabase/migrations/0013_branded_emails.sql`, then `supabase/migrations/0014_template_categories.sql`, then `supabase/migrations/0015_payment_methods.sql`, and all remaining numbered migrations through `0021_multiple_admins.sql`, each once in a new SQL query.
 4. In the project's **Connect** dialog or **Settings → API Keys**, copy the Project URL and **publishable** key (or the legacy anon key). Do not use secret or service_role keys. Ordinary sign-in and portal operations use the publishable key; only the optional staff client invitation endpoint requires a separate server-only secret key (see section 9).
 5. Under Authentication, enable email/password sign-ups and email confirmation. Supabase Auth creates each ordinary client profile automatically through the included database trigger.
 
@@ -233,7 +239,7 @@ After Vercel gives you a deployment URL, open the Supabase project's Authenticat
 2. Verify your email. New registrations are always clients; no one becomes an administrator automatically.
 3. Open Supabase's SQL Editor, then open the included `supabase/admin-setup.sql`.
 4. Run the first SELECT statement, identify your exact confirmed email and copy its UUID.
-5. Replace the all-zero UUID inside the UPDATE statement with your verified user's UUID, then run only that UPDATE statement. It will return your role if successful. The migration currently allows one administrator.
+5. Replace the all-zero UUID inside the UPDATE statement with your verified user's UUID, then run only that UPDATE statement. It will return your role if successful. The original migration allows one administrator until 0021 is applied; additional admins can then be assigned through the portal.
 6. Sign out and sign in again at your existing portal URL. The Admin workspace opens automatically. The role is validated inside the database, not selected on a registration form.
 
 ## 6. Provision Back Office staff
