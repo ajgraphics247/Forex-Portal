@@ -1,14 +1,77 @@
 'use client';
-import {useState} from 'react';
+import {useState,useRef} from 'react';
+import {ImageIcon,Upload,Copy,Check,Code2,ExternalLink,Plus,Pencil,Trash2} from 'lucide-react';
+import './banners.css';
 type Banner={id:string,title:string,image_url:string,active:boolean};
 const blank={id:'',title:'',image_url:'',active:true};
-export function PromotionalBanners({admin=false,rows,link,code,busy=false,mutate,view}:{admin?:boolean,view?:string,rows:Banner[],link?:string|null,code?:string,busy?:boolean,mutate?:(action:string,values:Record<string,any>)=>Promise<void>}){
- const [draft,setDraft]=useState(blank),[notice,setNotice]=useState(''),[uploading,setUploading]=useState(false),[previewError,setPreviewError]=useState(false);
- const upload=async(file:File)=>{setNotice('');if(file.size>3*1024*1024){setNotice('Choose an image up to 3 MB.');return;}setUploading(true);try{const form=new FormData();form.append('file',file);const r=await fetch('/api/banner-upload',{method:'POST',body:form});const result=await r.json();if(!r.ok)throw Error(result.error);setDraft(d=>({...d,image_url:result.url}));setPreviewError(false);setNotice('Image uploaded. Save the banner to publish it.');}catch(e:any){setNotice(e.message||'Upload failed.');}finally{setUploading(false);}};
- const copy=async(value:string)=>{try{await navigator.clipboard.writeText(value);setNotice('Copied successfully.')}catch{setNotice('Copy failed. Select and copy the text manually.')}};
+export function PromotionalBanners({admin=false,rows,link,code,busy=false,mutate,view,onAdd}:{onAdd?:()=>void,admin?:boolean,view?:string,rows:Banner[],link?:string|null,code?:string,busy?:boolean,mutate?:(action:string,values:Record<string,any>)=>Promise<void>}){
+ const [draft,setDraft]=useState(blank),[notice,setNotice]=useState(''),[uploading,setUploading]=useState(false),titleRef=useRef<HTMLInputElement>(null);
+ const upload=async(file:File)=>{setNotice('');if(file.size>3*1024*1024){setNotice('Choose an image up to 3 MB.');return;}setUploading(true);try{const form=new FormData();form.append('file',file);const r=await fetch('/api/banner-upload',{method:'POST',body:form});const result=await r.json();if(!r.ok)throw Error(result.error);setDraft(d=>({...d,image_url:result.url}));setNotice('Image uploaded. Save the banner to publish it.');}catch(e:any){setNotice(e.message||'Upload failed.');}finally{setUploading(false);}};
  const escape=(v:string)=>v.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]||c));
- return <div className="ref-page"><section className="panel" style={{padding:24}}><h2>Promotional Banner</h2><p className="muted">{admin?'Manage promotional images for approved Introducing Brokers.':'Share promotional banners using your personal IB referral link.'}</p>
- {admin?(view==='add'||draft.id)?<div className="banner-editor"><form className="form" onSubmit={async e=>{e.preventDefault();try{await mutate?.('banner-save',draft);window.alert(draft.id?'Banner updated successfully!':'Banner added successfully!');setDraft(blank);setPreviewError(false);setNotice('');}catch(error:any){window.alert(error.message||'Unable to save banner. Please try again.');}}}><label>Banner title<input required maxLength={120} value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label><label>HTTPS banner image URL<input required type="url" maxLength={2000} value={draft.image_url} onChange={e=>{setDraft({...draft,image_url:e.target.value});setPreviewError(false)}}/></label><label>Or upload banner image<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" disabled={busy||uploading} onChange={e=>{const file=e.target.files?.[0];if(file)void upload(file);e.target.value='';}}/></label><p className="muted">{uploading?'Uploading image...':'PNG, JPG, WebP or GIF, maximum 3 MB.'}</p><label style={{display:'flex',alignItems:'center',gap:8}}><input style={{width:18,height:18}} type="checkbox" checked={draft.active} onChange={e=>setDraft({...draft,active:e.target.checked})}/> Active</label><div className="inline-actions"><button className="btn blue" disabled={busy||uploading}>{draft.id?'Save changes':'Add banner'}</button><button type="button" className="btn outline" disabled={uploading} onClick={()=>{setDraft(blank);setPreviewError(false);setNotice('')}}>New banner</button></div></form><aside style={{minWidth:0,border:'1px solid #dce3ed',borderRadius:12,padding:20}}><h3>Banner Preview</h3><div style={{minHeight:220,display:'grid',placeItems:'center',background:'#f5f7fb',borderRadius:8,marginTop:12,padding:12}}>{/^https:\/\//i.test(draft.image_url)&&!previewError?<img key={draft.image_url} src={draft.image_url} alt={draft.title||'Banner preview'} referrerPolicy="no-referrer" onError={()=>setPreviewError(true)} style={{maxWidth:'100%',maxHeight:420,objectFit:'contain'}}/>:<p className="muted">{previewError?'Image could not be loaded. Check the URL.':'Enter an image URL or upload a banner to preview it.'}</p>}</div></aside><style jsx>{`.banner-editor{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;margin-top:16px}@media(max-width:800px){.banner-editor{grid-template-columns:1fr}}`}</style></div>:null:link?<div className="form"><label>Your referral code<input readOnly value={code||''}/></label><label>Your referral link<input readOnly value={link}/></label><button className="btn outline" onClick={()=>copy(link)}>Copy referral link</button></div>:<div className="notice">An approved IB account with an active referral link is required. Apply in Introducing Broker.</div>}
- {notice&&<p role="status">{notice}</p>}</section>
- {(admin||link)&&view!=='add'&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,320px),1fr))',gap:16}}>{rows.map(b=>{const html=`<a href="${escape(link||'')}" target="_blank" rel="noopener noreferrer"><img src="${escape(b.image_url)}" alt="${escape(b.title)}" style="max-width:100%;height:auto"></a>`;return <section key={b.id} className="panel" style={{padding:20,minWidth:0}}><h3>{b.title}</h3><img src={b.image_url} alt={b.title} referrerPolicy="no-referrer" style={{width:'100%',maxHeight:250,objectFit:'contain',margin:'12px 0'}}/>{admin?<><p>{b.active?'Active':'Inactive'}</p><div className="inline-actions"><button className="btn outline" onClick={()=>{setDraft(b);setPreviewError(false)}}>Edit</button><button className="btn outline" disabled={busy} onClick={()=>{if(confirm('Delete this banner?'))void mutate?.('banner-delete',{id:b.id})}}>Delete</button></div></>:<div className="form"><a href={b.image_url} target="_blank" rel="noopener noreferrer">Open banner image</a><label>Website embed code<textarea readOnly rows={4} value={html}/></label><button className="btn blue" onClick={()=>copy(html)}>Copy HTML banner code</button><button className="btn outline" onClick={()=>copy(link||'')}>Copy referral link</button></div>}</section>})}{!rows.length&&<p className="muted">No promotional banners available.</p>}</div>}</div>
+ const editing=admin&&(view==='add'||!!draft.id);
+ const locked=busy||uploading;
+ function reset(){setDraft(blank);setNotice('');titleRef.current?.focus()}
+ return <div className="bn">
+ {editing?<form className="panel bn-editor" onSubmit={async e=>{
+   e.preventDefault();
+   if(!mutate||locked)return;
+   try{
+     await mutate('banner-save',draft);
+     window.alert(draft.id?'Banner updated successfully!':'Banner added successfully!');
+     reset();
+   }catch(error:any){window.alert(error.message||'Unable to save banner. Please try again.')}
+ }}>
+  <div className="bn-fields">
+   <label>Banner title<input ref={titleRef} required maxLength={120} disabled={busy} placeholder="e.g. Welcome offer" value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label>
+   <label>Image URL<input type="url" required disabled={locked} maxLength={2000} pattern="https://.*" placeholder="https://example.com/banner.jpg" value={draft.image_url} onChange={e=>{setNotice('');setDraft({...draft,image_url:e.target.value})}}/></label>
+   <div className="bn-or">or</div>
+   <label className="bn-upload"><Upload size={22}/>{uploading?'Uploading…':'Choose an image'}<small>PNG, JPG, WebP or GIF · Up to 3 MB</small>
+    <input type="file" disabled={locked} accept="image/png,image/jpeg,image/webp,image/gif" onChange={e=>{const file=e.target.files?.[0];if(file)void upload(file);e.target.value=''}}/>
+   </label>
+   {notice&&<small role="status">{notice}</small>}
+  </div>
+  <div className="bn-preview"><h3>Banner preview</h3><Artwork key={draft.image_url} banner={draft}/></div>
+  <div className="bn-foot">
+   <label className="bn-active"><input type="checkbox" checked={draft.active} disabled={busy} onChange={e=>setDraft({...draft,active:e.target.checked})}/>Active</label>
+   <div className="bn-actions"><button type="button" disabled={locked} onClick={reset}>{draft.id?'Cancel':'Reset'}</button>
+   <button className="primary" disabled={locked}>{busy?'Saving…':draft.id?'Save changes':'Add banner'}</button></div>
+  </div>
+ </form>:admin?<div className="bn-bar"><h3>{rows.length} {rows.length===1?'banner':'banners'}</h3><button className="primary" onClick={onAdd}><Plus/>Add new banner</button></div>
+ :link?<section className="panel bn-share"><div><small>Referral code</small><h3>{code}</h3></div>
+ <label>Personal referral link<input readOnly value={link} onFocus={e=>e.target.select()}/></label><CopyButton value={link} label="Copy link"/></section>
+ :<p className="panel">An active IB referral link is required to share banners.</p>}
+ {!editing&&(admin||link)&&<div className="bn-grid">
+ {rows.map(b=>{
+ const html=`<a href="${escape(link||'')}" target="_blank" rel="noopener noreferrer"><img src="${escape(b.image_url)}" alt="${escape(b.title)}" style="max-width:100%;height:auto"></a>`;
+ return <article className="panel bn-card" key={b.id}>
+  <Artwork key={b.image_url} banner={b}/>
+  <div className="bn-bar"><h3>{b.title}</h3>{admin&&<span className={b.active?'bn-on':'bn-off'}>{b.active?'Active':'Inactive'}</span>}</div>
+  {admin?<div className="bn-actions">
+   <button disabled={busy} onClick={()=>{setDraft(b);setNotice('');requestAnimationFrame(()=>titleRef.current?.focus())}}><Pencil/>Edit</button>
+   <button className="danger" disabled={busy} onClick={()=>{if(confirm('Delete this banner?'))void mutate?.('banner-delete',{id:b.id})}}><Trash2/>Delete</button>
+  </div>:<>
+  <div className="bn-actions"><CopyButton primary label="Copy HTML" value={html}/><CopyButton label="Copy link" value={link||''}/></div>
+  <details><summary><Code2/>View embed code</summary><textarea rows={5} aria-label="Website embed code" readOnly onFocus={e=>e.target.select()} value={html}/></details></>}
+ </article>
+ })}
+ {!rows.length&&<p className="panel">No banners available yet.</p>}
+ </div>}
+ </div>
+}
+
+function Artwork({banner}:{banner:Banner}){
+ const [size,setSize]=useState(''),[failed,setFailed]=useState(false);
+ const url=banner.image_url;
+ if(!/^https:\/\//i.test(url)||failed)return <div className="bn-art"><ImageIcon size={32}/>{failed?'Image unavailable. Check the link.':'Choose an image or enter an HTTPS URL.'}</div>
+ return <a className="bn-art" href={url} target="_blank" rel="noopener noreferrer" aria-label={'Open full image in new tab: '+banner.title}>
+ <img src={url} alt={banner.title||'Banner preview'} referrerPolicy="no-referrer" onError={()=>setFailed(true)} onLoad={({currentTarget:i})=>setSize(i.naturalWidth+' × '+i.naturalHeight)}/>
+ <span><ExternalLink size={15}/> Open image</span>{size&&<small>{size}</small>}</a>
+}
+
+function CopyButton({value,label,primary}:{value:string,label:string,primary?:boolean}){
+ const [copied,setCopied]=useState(false);
+ return <button className={primary?'primary':''} aria-live="polite" onClick={async()=>{
+  try{await navigator.clipboard.writeText(value);setCopied(true);setTimeout(()=>setCopied(false),1800)}
+  catch{window.prompt('Select and copy the text',value)}
+ }}>{copied?<Check/>:<Copy/>}{copied?'Copied':label}</button>
 }
