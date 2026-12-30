@@ -158,14 +158,3 @@
 .settings-vars button:disabled {opacity:.55;cursor:default}
 @media(max-width:1040px){.mail-layout{grid-template-columns:minmax(0,1fr)}.mail-list{grid-template-columns:repeat(2,minmax(0,1fr))}.mail-list .mail-add{grid-column:1/-1}}
 @media(max-width:650px){.mail-list{grid-template-columns:minmax(0,1fr)}}
-
-.settings-form .variable-trigger {font-size:13px;color:#195ee8;padding:9px 14px}
-.variable-picker {margin:auto;padding:0;border:0;border-radius:15px;background:white;width:min(570px,94vw);max-height:88dvh;overflow:auto;overscroll-behavior:contain;box-shadow:0 24px 72px #0b224444;color:#14294d}
-.variable-picker::backdrop {background:#0a204973}
-.variable-content {padding:clamp(15px,4vw,25px)}
-.variable-content .settings-form-head button {display:grid;place-items:center;border-radius:7px;width:32px;height:32px;background:#eff4fb;color:#29436a;cursor:pointer}
-.variable-content section {margin-top:18px}
-.variable-content .settings-vars-caption {color:#203b60;font-size:13px}
-.variable-content .settings-vars button {padding:9px 11px}
-.variable-content button:focus-visible {outline:2px solid #2463eb;outline-offset:2px}
-body:has(.variable-picker[open]) {overflow:hidden}
