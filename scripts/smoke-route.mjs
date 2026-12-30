@@ -9,15 +9,18 @@ const uid='00000000-0000-4000-8000-000000000001';
 const user={id:uid,email:'test@example.invalid',aud:'authenticated',role:'authenticated',app_metadata:{provider:'email'},user_metadata:{name:'Test Client',country:'Pakistan'},created_at:'2026-12-30T00:00:00Z',email_confirmed_at:'2026-12-30T00:00:00Z'};
 const profile={id:uid,email:user.email,name:'Test Client',country:'Pakistan',role:'client',status:'active',registration_source:'self',registration_status:'Verified',email_verified:true,created:user.created_at};
 const ownDetails={user_id:uid,phone:'',city:'',state_region:'',postal_code:'',address_line:'',referral_code:'AJ-0123456789ABCDEF',referred_by_code:null,updated_at:user.created_at};
-let profileSave=null;
+let profileSave=null,signupMetadata=null,referralDecision=null,ibDecision=null;
+let ibState={status:'Approved',approved:true,can_apply:false};
+let referralSettings={enabled:false,milestone:'live',reward_cents:0};
+const referralSummary=()=>({settings:referralSettings,total:0,pending:0,approved:0,rejected:0,rows:[],can_share:profile.role==='client'});
 const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
 const jwt=b64({alg:'HS256',typ:'JWT'})+'.'+b64({sub:uid,exp:Math.floor(Date.now()/1000)+3600,aud:'authenticated',role:'authenticated'})+'.mock_signature';
 const accounts=[],fundingRequests=[],documents=[],files=new Map();let switchMigration=true;
 const noticeId='00000000-0000-4000-8000-000000000083';
 let notificationRows=[{id:noticeId,event_type:'demo_deposit_approved',title:'Demo deposit approved',message:'Your virtual deposit has been approved.',read_at:null,created:'2026-12-30T00:00:00Z'}];
-const allPermissions=['client_view','client_create','account_create','account_review','kyc_review','funding_review','support_manage','signals_manage','registration_review'];
+const allPermissions=['client_view','client_create','account_create','account_review','kyc_review','funding_review','support_manage','signals_manage','registration_review','ib_review'];
 let staffPermissions=[...allPermissions],inviteCalls=0,verifiedRegistration=null,registrationDecision=null;
-const allSections=['user_management','staff_access','email_templates','email_outbox','platform','mail_server','payments','analytics','audit_log'];
+const allSections=['user_management','staff_access','email_templates','email_outbox','platform','mail_server','payments','analytics','audit_log','referrals'];
 let adminAccess={full:true,sections:allSections},adminGrant=null;
 const invitedId='00000000-0000-4000-8000-000000000020';
 const bucket='aj-portal-kyc-private',docId='00000000-0000-4000-8000-000000000010';
@@ -31,6 +34,7 @@ const mock=createServer(async(req,r)=>{
  if(u.pathname==='/auth/v1/admin/generate_link'){
   if(req.headers.apikey!=='sb_secret_mock_only')return res(r,{msg:'Forbidden'},403);
   if(body.type==='invite')inviteCalls++;
+  if(body.type==='signup')signupMetadata=body.data;
   if(body.email==='unknown@example.invalid')return res(r,{msg:'Missing'},404);
   return res(r,{...user,id:body.type==='invite'?invitedId:uid,email:body.email,hashed_token:body.type+'a'.repeat(50),verification_type:body.type});
  }
@@ -38,6 +42,7 @@ const mock=createServer(async(req,r)=>{
   const key={email_verification:'verification_link',password_reset:'password_reset_link',client_invitation:'invitation_link',password_changed:'portal_link'}[body.p_code];
   return res(r,{name:'Test Client',subject:'Custom '+body.p_code+' {{first_name}}',body:'<a href="{{'+key+'}}">Continue</a>'});
  }
+ if(u.pathname==='/rest/v1/rpc/aj_validate_referral_code')return req.headers.apikey==='sb_secret_mock_only'?res(r,body.p_code===ownDetails.referral_code):res(r,{message:'Forbidden'},403);
  if(u.pathname==='/rest/v1/rpc/aj_allow_auth_mail')return res(r,true);
  if(u.pathname==='/rest/v1/rpc/aj_claim_email')return res(r,null);
  if(u.pathname==='/auth/v1/user')return req.headers.authorization==='Bearer '+jwt?res(r,user):res(r,{msg:'No user',code:'session_not_found'},401);
@@ -59,6 +64,14 @@ const mock=createServer(async(req,r)=>{
   if(u.pathname==='/rest/v1/rpc/aj_reserve_template_test')return res(r,null);
   if(u.pathname==='/rest/v1/rpc/aj_save_template')return res(r,null);
   if(u.pathname==='/rest/v1/rpc/aj_staff_client_access')return res(r,profile.status==='active'&&['admin','back_office'].includes(profile.role));
+  if(u.pathname==='/rest/v1/rpc/aj_my_ib')return res(r,ibState);
+  if(u.pathname==='/rest/v1/rpc/aj_ib_queue')return res(r,[]);
+  if(u.pathname==='/rest/v1/rpc/aj_apply_ib'){ibState={status:'Pending',approved:false,can_apply:false};return res(r,null);}
+  if(u.pathname==='/rest/v1/rpc/aj_review_ib'){ibDecision=body;return res(r,null);}
+  if(u.pathname==='/rest/v1/rpc/aj_my_referrals'||u.pathname==='/rest/v1/rpc/aj_admin_referrals')return res(r,referralSummary());
+  if(u.pathname==='/rest/v1/rpc/aj_save_referral_settings'){referralSettings={enabled:body.p_enabled,milestone:body.p_milestone,reward_cents:body.p_reward_cents};return res(r,null);}
+  if(u.pathname==='/rest/v1/rpc/aj_review_referral_commission'){referralDecision=body;return res(r,null);}
+  if(u.pathname==='/rest/v1/rpc/aj_reconcile_referrals')return res(r,1);
   if(u.pathname==='/rest/v1/rpc/aj_my_admin_sections')return res(r,adminAccess);
   if(u.pathname==='/rest/v1/aj_admin_limits')return res(r,[]);
   if(u.pathname==='/rest/v1/rpc/aj_set_admin_access'){adminGrant=body;return res(r,null);}
@@ -139,8 +152,9 @@ try{
  assert.equal((await fetch(base+'/api/kyc?document='+docId)).status,401);
  const anon=await call('GET',undefined,'auto');assert.equal(anon.status,200);assert.equal(anon.data.profile,null);
  const blocked=await call('POST',{action:'account',label:'No'});assert.equal(blocked.status,401);
- const registration=await call('POST',{action:'register',name:'Test Client',email:user.email,password:'Fake-test-1234!',confirmPassword:'Fake-test-1234!',country:'Pakistan',agree:true},'auto');
- assert.equal(registration.status,201,JSON.stringify(registration.data));assert.equal(registration.data.needsConfirmation,true);
+ const invalidReferral=await call('POST',{action:'register',name:'Test Client',email:user.email,password:'Fake-test-1234!',confirmPassword:'Fake-test-1234!',country:'Pakistan',agree:true,referralCode:'AJ-FFFFFFFFFFFFFFFF'},'auto');assert.equal(invalidReferral.status,400);
+ const registration=await call('POST',{action:'register',name:'Test Client',email:user.email,password:'Fake-test-1234!',confirmPassword:'Fake-test-1234!',country:'Pakistan',agree:true,referralCode:ownDetails.referral_code},'auto');
+ assert.equal(registration.status,201,JSON.stringify(registration.data));assert.equal(registration.data.needsConfirmation,true);assert.equal(signupMetadata.aj_referral_code,ownDetails.referral_code);
  assert.equal(local.messages.length,1);assert.match(local.messages[0],/Custom email_verification Test/i);
  const forgot=await call('POST',{action:'forgot-password',email:user.email});
  const unknown=await call('POST',{action:'forgot-password',email:'unknown@example.invalid'});
@@ -162,6 +176,15 @@ try{
  assert.equal(login.status,200,JSON.stringify(login.data));assert.ok(login.headers.getSetCookie().some(c=>c.toLowerCase().includes('httponly')),'Session must use HttpOnly cookies');
  const signed=await call('GET',undefined,'auto');assert.equal(signed.status,200,JSON.stringify(signed.data));assert.equal(signed.data.profile.role,'client');assert.equal(signed.data.admin,undefined);
  assert.equal(signed.data.profile.details.referral_code,ownDetails.referral_code);
+ assert.equal(signed.data.referralLink,base+'/?ref='+ownDetails.referral_code);assert.equal(signed.data.referrals.total,0);
+ ibState={status:'Not applied',approved:false,can_apply:true};const simpleClient=(await call('GET',undefined,'client')).data;
+ assert.equal(simpleClient.profile.details.referral_code,null);assert.equal(simpleClient.referralLink,null);
+ assert.equal((await call('POST',{action:'ib-apply',plan:'Short'},'client')).status,400);
+ assert.equal((await call('POST',{action:'ib-apply',plan:'Testing an IB application with a valid plan.'},'client')).status,200);
+ assert.equal((await call('GET',undefined,'client')).data.ib.status,'Pending');
+ assert.equal((await call('POST',{action:'ib-review',id:noticeId,status:'Approved'},'client')).status,403);
+ ibState={status:'Approved',approved:true,can_apply:false};
+ assert.equal((await call('POST',{action:'referral-settings',enabled:true,milestone:'kyc',reward:'15.50'},'client')).status,403);
  const profileEdit={action:'profile',name:'Test Client',country:'Pakistan',phone:'+92 300 1234567',city:'Islamabad',state_region:'Capital',postal_code:'44000',address_line:'Fictional Test Street',role:'admin',status:'suspended',registration_status:'Verified',referral_code:'FORGED'};
  assert.equal((await call('POST',{...profileEdit,postal_code:44000},'client')).status,400);
  assert.equal((await call('POST',profileEdit,'client')).status,200);
@@ -260,11 +283,25 @@ try{
  const ownerLogin=await call('POST',{action:'login',email:user.email,password:'Fake-test-1234!'},'auto');assert.equal(ownerLogin.status,200);
  const ownerAuto=await call('GET',undefined,'auto');assert.equal(ownerAuto.data.profile.role,'admin');assert.equal(ownerAuto.data.workspace,'admin');assert.ok(ownerAuto.data.admin);assert.equal(ownerAuto.data.backOffice,undefined);assert.equal(ownerAuto.data.notifications,undefined);assert.equal((await call('POST',{action:'notifications-read',all:true},'auto')).status,403);assert.equal(ownerAuto.data.accounts,undefined);assert.equal(ownerAuto.data.kycDocuments,undefined);assert.equal(ownerAuto.data.admin.templates.length,1);assert.equal(ownerAuto.data.admin.integrations.length,1);assert.equal((await call('POST',{action:'save-email-template',code:'welcome',body:'<p>Hello</p>'},'auto')).status,200);assert.equal((await call('POST',{action:'save-integration',category:'platform'},'auto')).status,200);assert.equal((await call('POST',{action:'save-integration',category:'mail'},'auto')).status,403);assert.equal(ownerAuto.data.admin.smtp.ready,true);assert.equal(ownerAuto.data.admin.smtp.password,undefined);assert.equal((await call('POST',{action:'smtp-process'},'auto')).status,200);assert.equal((await fetch(base+'/api/kyc?document='+docId,{headers:authHeaders()})).status,200);
  assert.equal(ownerAuto.data.admin.categories[0].name,'Account');
+ assert.equal(ownerAuto.data.admin.referrals.settings.enabled,false);
+ assert.equal((await call('POST',{action:'ib-review',id:noticeId,status:'Approved'},'back-office')).status,200);
+ assert.deepEqual(ibDecision,{p_id:noticeId,p_status:'Approved',p_reason:null});
+ assert.equal((await call('POST',{action:'ib-review',id:noticeId,status:'Rejected'},'back-office')).status,400);
+ assert.ok(Array.isArray((await call('GET',undefined,'back-office')).data.backOffice.ibRequests));
+ for(const milestone of ['registration','kyc','live']){
+   const set=await call('POST',{action:'referral-settings',enabled:true,milestone,reward:'15.25'},'admin');assert.equal(set.status,200,JSON.stringify(set.data));assert.deepEqual(referralSettings,{enabled:true,milestone,reward_cents:1525});
+ }
+ for(const reward of ['0','-1','2.555','100000.01'])assert.equal((await call('POST',{action:'referral-settings',enabled:true,milestone:'kyc',reward},'admin')).status,400);
+ assert.equal((await call('POST',{action:'referral-review',id:noticeId,status:'Rejected'},'admin')).status,400);
+ assert.equal((await call('POST',{action:'referral-review',id:noticeId,status:'Rejected',reason:'Not eligible'},'admin')).status,200);assert.deepEqual(referralDecision,{p_id:noticeId,p_status:'Rejected',p_reason:'Not eligible'});
+ assert.equal((await call('POST',{action:'referral-reconcile'},'admin')).status,200);
  const grant={action:'admin-access',id:invitedId,sections:['email_templates'],permissions:['kyc_review']};
  assert.equal((await call('POST',grant,'auto')).status,200);
  assert.deepEqual(adminGrant,{p_target:invitedId,p_sections:['email_templates'],p_permissions:['kyc_review']});
  adminAccess={full:false,sections:['email_templates']};
  assert.equal((await call('GET',undefined,'auto')).data.admin.access.full,false);
+ assert.equal((await call('GET',undefined,'auto')).data.admin.referrals,null);
+ assert.equal((await call('POST',{action:'referral-settings',enabled:true,milestone:'kyc',reward:'10.00'},'admin')).status,403);
  assert.equal((await call('POST',grant,'auto')).status,403);
  assert.equal((await call('POST',{action:'save-integration',category:'platform'},'auto')).status,403);
  adminAccess={full:true,sections:allSections};

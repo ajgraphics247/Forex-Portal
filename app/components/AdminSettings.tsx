@@ -4,6 +4,7 @@ import './admin-settings.css';
 import {Mail,Save,ShieldCheck,LockKeyhole,Server,Info,Plus} from 'lucide-react';
 type Row=Record<string,any>;
 export const staffPermissions=[
+ {key:'ib_review',label:'Introducing Broker review',desc:'Approve or reject IB applications and issue unique referral codes.'},
  {key:'registration_review',label:'Registration verification',desc:'Approve or reject self-registered clients before KYC upload.'},
  {key:'client_view',label:'Client directory & preview',desc:'Read client profiles, accounts, wallets, tickets and KYC status (no document files).'},
  {key:'client_create',label:'Create clients',desc:'Invite a new client with their own email and password setup.'},
@@ -22,6 +23,7 @@ export const integrationDefs:Record<IntegrationCategory,{title:string,descriptio
  analytics:{title:'Analytics integration',description:'Save your analytics provider configuration. Tracking is not activated.',fields:[{key:'endpoint',label:'Provider endpoint (HTTPS)',placeholder:'https://analytics.example.com'},{key:'measurement_id',label:'Site / measurement ID',placeholder:'Public measurement identifier'}],hint:'Connect a selected analytics SDK and consent controls before sending any analytics events. Never send client financial or KYC information.',secret:'Private analytics keys must remain server-only.'}
 };
 export const adminControls=[
+ {key:'referrals',label:'Referral commissions',desc:'Manage commission rules, eligibility checks and referral reward decisions.'},
  {key:'user_management',label:'User management',desc:'Suspend or reactivate client sign-in.'},
  {key:'staff_access',label:'Back Office access',desc:'Give, edit or remove Back Office staff access.'},
  {key:'email_templates',label:'Email templates',desc:'Edit and test client emails.'},
