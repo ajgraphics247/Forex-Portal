@@ -412,3 +412,10 @@ test('SMTP storage is private and only the service can write for an active admin
  await assert.rejects(()=>store(admin),/Settings changed/);
  await store(admin,saved.updated);
 });
+test('Account email throttle is service-only and counts repeated sends',async()=>{
+ await owner();await pg.exec(await readFile(new URL('../supabase/migrations/0010_auth_mail.sql',import.meta.url),'utf8'));
+ const allow=async(kind='signup')=>(await result('select public.aj_allow_auth_mail($1,$2,$3) as ok',['a'.repeat(64),'b'.repeat(64),kind]))[0].ok;
+ await as(admin);await assert.rejects(()=>allow(),/permission denied/);
+ await as(null,'service_role');assert.equal(await allow(),true);assert.equal(await allow(),false);
+ assert.equal(await allow('recovery'),true);assert.equal(await allow('other'),false);
+});

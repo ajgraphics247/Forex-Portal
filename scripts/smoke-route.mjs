@@ -1,3 +1,4 @@
+import {localMail} from './local-smtp-test.mjs';
 // Integration smoke test against a local mock of Auth/Data API, not live Supabase.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -19,12 +20,16 @@ let smtpRow=null;
 const mock=createServer(async(req,r)=>{
  try{
  const u=new URL(req.url,'http://localhost');const chunks=[];for await(const chunk of req)chunks.push(chunk);const raw=Buffer.concat(chunks);const body=raw.length&&req.headers['content-type']?.includes('application/json')?JSON.parse(raw.toString()):{};
+ if(u.pathname==='/auth/v1/verify'&&body.token_hash==='expired'.repeat(6))return res(r,{msg:'Expired'},403);
  if(u.pathname==='/auth/v1/token'||u.pathname==='/auth/v1/verify')return res(r,{access_token:jwt,refresh_token:'test-refresh-token',token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user});
- if(u.pathname==='/auth/v1/invite'){
+ if(u.pathname==='/auth/v1/admin/generate_link'){
   if(req.headers.apikey!=='sb_secret_mock_only')return res(r,{msg:'Forbidden'},403);
-  inviteCalls++;return res(r,{...user,id:invitedId,email:body.email,invited_at:user.created_at});
+  if(body.type==='invite')inviteCalls++;
+  if(body.email==='unknown@example.invalid')return res(r,{msg:'Missing'},404);
+  return res(r,{...user,id:body.type==='invite'?invitedId:uid,email:body.email,hashed_token:body.type+'a'.repeat(50),verification_type:body.type});
  }
- if(u.pathname==='/auth/v1/signup')return res(r,user,200);
+ if(u.pathname==='/rest/v1/rpc/aj_allow_auth_mail')return res(r,true);
+ if(u.pathname==='/rest/v1/rpc/aj_claim_email')return res(r,null);
  if(u.pathname==='/auth/v1/user')return req.headers.authorization==='Bearer '+jwt?res(r,user):res(r,{msg:'No user',code:'session_not_found'},401);
  if(u.pathname==='/auth/v1/logout')return res(r,{});
  if(u.pathname.startsWith('/storage/v1/object/')){
@@ -76,7 +81,8 @@ mock.listen(0,'127.0.0.1');await once(mock,'listening');
 const mockUrl='http://127.0.0.1:'+mock.address().port;
 const reserv=createServer();reserv.listen(0,'127.0.0.1');await once(reserv,'listening');const port=reserv.address().port;await new Promise(r=>reserv.close(r));
 const base='http://127.0.0.1:'+port;
-const next=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port',String(port)],{env:{...process.env,NEXT_TELEMETRY_DISABLED:'1',NEXT_PUBLIC_SUPABASE_URL:mockUrl,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_mock_only',SUPABASE_SECRET_KEY:'sb_secret_mock_only',AJ_PORTAL_ORIGIN:base,SMTP_ENABLED:'false',SMTP_HOST:'',CRON_SECRET:'synthetic-cron-route-secret'},stdio:['ignore','pipe','pipe']});
+const local=await localMail();
+const next=spawn(process.execPath,['--require',local.preload,'node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port',String(port)],{env:{...process.env,NEXT_TELEMETRY_DISABLED:'1',NEXT_PUBLIC_SUPABASE_URL:mockUrl,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_mock_only',SUPABASE_SECRET_KEY:'sb_secret_mock_only',AJ_PORTAL_ORIGIN:base,...local.env,CRON_SECRET:'synthetic-cron-route-secret'},stdio:['ignore','pipe','pipe']});
 let log='';next.stdout.on('data',b=>log+=b);next.stderr.on('data',b=>log+=b);
 let cookies=new Map();
 function capture(response){for(const c of response.headers.getSetCookie()){const pair=c.split(';')[0];const i=pair.indexOf('=');const k=pair.slice(0,i),v=pair.slice(i+1);if(v)cookies.set(k,v);else cookies.delete(k);}}
@@ -90,7 +96,7 @@ try{
  assert.equal((await fetch(base+'/')).status,200);
  assert.equal((await fetch(base+'/api/mail-worker')).status,401);
  assert.equal((await fetch(base+'/api/mail-worker',{headers:{Authorization:'Bearer wrong-secret'}})).status,401);
- const worker=await fetch(base+'/api/mail-worker',{headers:{Authorization:'Bearer synthetic-cron-route-secret'}});assert.equal(worker.status,200);assert.equal((await worker.json()).paused,true);
+ const worker=await fetch(base+'/api/mail-worker',{headers:{Authorization:'Bearer synthetic-cron-route-secret'}});assert.equal(worker.status,200);assert.equal((await worker.json()).claimed,0);
  for(const route of ['/back-office','/admin']){
   const redirect=await fetch(base+route,{redirect:'manual'});assert.ok([307,308].includes(redirect.status));assert.equal(new URL(redirect.headers.get('location'),base).pathname,'/');
  }
@@ -104,6 +110,17 @@ try{
  const blocked=await call('POST',{action:'account',label:'No'});assert.equal(blocked.status,401);
  const registration=await call('POST',{action:'register',name:'Test Client',email:user.email,password:'Fake-test-1234!',confirmPassword:'Fake-test-1234!',country:'Pakistan',agree:true},'auto');
  assert.equal(registration.status,201,JSON.stringify(registration.data));assert.equal(registration.data.needsConfirmation,true);
+ assert.equal(local.messages.length,1);assert.match(local.messages[0],/Verify your AJ Portal email/i);
+ const forgot=await call('POST',{action:'forgot-password',email:user.email});
+ const unknown=await call('POST',{action:'forgot-password',email:'unknown@example.invalid'});
+ assert.equal(forgot.status,200);assert.deepEqual(unknown.data,forgot.data);
+ for(let i=0;i<60&&local.messages.length<2;i++)await sleep(100);
+ assert.equal(local.messages.length,2);assert.match(local.messages[1],/Reset your AJ Portal password/i);
+ const reset={action:'use-email-link',kind:'recovery',token:'recovery'+'a'.repeat(50),password:'Password-12345',confirmPassword:'Password-12345'};
+ assert.equal((await call('POST',{...reset,confirmPassword:'wrong'})).status,400);
+ assert.equal((await call('POST',{...reset,token:'expired'.repeat(6)})).status,400);
+ const changed=await call('POST',reset);assert.equal(changed.status,200,JSON.stringify(changed.data));assert.equal(cookies.size,0);
+ assert.equal((await call('POST',{action:'use-email-link',kind:'signup',token:'signup'+'a'.repeat(50)})).status,200);
  const confirmation=await fetch(base+'/auth/confirm?token_hash=mock-token&type=email',{redirect:'manual',headers:{Cookie:[...cookies].map(([k,v])=>k+'='+v).join('; ')}});
  capture(confirmation);assert.equal(confirmation.status,307);assert.ok(confirmation.headers.get('location').endsWith('?auth=confirmed'));
  assert.equal((await call('GET')).data.profile.id,uid);
@@ -151,14 +168,14 @@ try{
  const noAccount=await call('POST',{action:'invite-client',name:'Invited Client',email:'invited@example.invalid',country:'Pakistan',initialAccount:'live'},'auto');assert.equal(noAccount.status,403);assert.equal(inviteCalls,0);
  staffPermissions=['client_create','account_create'];
  assert.equal((await call('POST',{action:'invite-client',name:'Existing Client',email:user.email,country:'Pakistan'},'auto')).status,409);assert.equal(inviteCalls,0);
- const invitation=await call('POST',{action:'invite-client',name:'Invited Client',email:'invited@example.invalid',country:'Pakistan',initialAccount:'live'},'auto');assert.equal(invitation.status,201,JSON.stringify(invitation.data));assert.equal(invitation.data.clientId,invitedId);assert.equal(inviteCalls,1);assert.ok(accounts.some(a=>a.user_id===invitedId&&a.account_type==='live'&&a.status==='Pending'));
+ const invitation=await call('POST',{action:'invite-client',name:'Invited Client',email:'invited@example.invalid',country:'Pakistan',initialAccount:'live'},'auto');assert.equal(invitation.status,201,JSON.stringify(invitation.data));assert.equal(invitation.data.clientId,invitedId);assert.equal(inviteCalls,1);assert.match(local.messages.at(-1),/Your AJ Portal invitation/i);assert.ok(accounts.some(a=>a.user_id===invitedId&&a.account_type==='live'&&a.status==='Pending'));
  assert.equal((await call('POST',{action:'smtp-save'},'auto')).status,403);
  assert.equal((await call('POST',{action:'save-integration',category:'mail'},'auto')).status,403);assert.equal((await call('POST',{action:'smtp-test'},'auto')).status,403);assert.equal((await call('POST',{action:'smtp-process'},'auto')).status,403);assert.equal((await call('POST',{action:'smtp-retry',id:'00000000-0000-4000-8000-000000000099'},'auto')).status,403);
  staffPermissions=[...allPermissions];
  await call('POST',{action:'logout'},'auto');
  profile.role='admin';
  const ownerLogin=await call('POST',{action:'login',email:user.email,password:'Fake-test-1234!'},'auto');assert.equal(ownerLogin.status,200);
- const ownerAuto=await call('GET',undefined,'auto');assert.equal(ownerAuto.data.profile.role,'admin');assert.equal(ownerAuto.data.workspace,'admin');assert.ok(ownerAuto.data.admin);assert.equal(ownerAuto.data.backOffice,undefined);assert.equal(ownerAuto.data.accounts,undefined);assert.equal(ownerAuto.data.kycDocuments,undefined);assert.equal(ownerAuto.data.admin.templates.length,1);assert.equal(ownerAuto.data.admin.integrations.length,1);assert.equal((await call('POST',{action:'save-email-template',code:'welcome',body:'<p>Hello</p>'},'auto')).status,200);assert.equal((await call('POST',{action:'save-integration',category:'platform'},'auto')).status,200);assert.equal((await call('POST',{action:'save-integration',category:'mail'},'auto')).status,400);assert.equal(ownerAuto.data.admin.smtp.ready,false);assert.equal(ownerAuto.data.admin.smtp.password,undefined);assert.equal((await call('POST',{action:'smtp-test'},'auto')).status,400);assert.equal((await call('POST',{action:'smtp-process'},'auto')).status,400);assert.equal((await fetch(base+'/api/kyc?document='+docId,{headers:authHeaders()})).status,403);
+ const ownerAuto=await call('GET',undefined,'auto');assert.equal(ownerAuto.data.profile.role,'admin');assert.equal(ownerAuto.data.workspace,'admin');assert.ok(ownerAuto.data.admin);assert.equal(ownerAuto.data.backOffice,undefined);assert.equal(ownerAuto.data.accounts,undefined);assert.equal(ownerAuto.data.kycDocuments,undefined);assert.equal(ownerAuto.data.admin.templates.length,1);assert.equal(ownerAuto.data.admin.integrations.length,1);assert.equal((await call('POST',{action:'save-email-template',code:'welcome',body:'<p>Hello</p>'},'auto')).status,200);assert.equal((await call('POST',{action:'save-integration',category:'platform'},'auto')).status,200);assert.equal((await call('POST',{action:'save-integration',category:'mail'},'auto')).status,400);assert.equal(ownerAuto.data.admin.smtp.ready,true);assert.equal(ownerAuto.data.admin.smtp.password,undefined);assert.equal((await call('POST',{action:'smtp-process'},'auto')).status,200);assert.equal((await fetch(base+'/api/kyc?document='+docId,{headers:authHeaders()})).status,403);
  const setup={action:'smtp-save',host:'smtp.example.com',fromEmail:'mail@example.com',fromName:'Example',user:'example-login',password:'test-private-pass',port:587,enabled:false};
  assert.equal((await call('POST',setup,'back-office')).status,403);
  assert.equal((await call('POST',setup,'auto')).status,200);
@@ -196,4 +213,4 @@ try{
  const done=await call('POST',{action:'complete-invite',password:'Fake-test-1234!',confirmPassword:'Fake-test-1234!'},'auto');assert.equal(done.status,200,JSON.stringify(done.data));assert.equal((await call('GET',undefined,'auto')).data.invitePending,undefined);
  assert.equal((await call('POST',{action:'logout'},'auto')).status,200);
  console.log('PASS: Next.js HTTP routes, confirmation-required signup, token confirmation, Supabase SDK cookie sign-in, client read/RPC, same-URL role-aware sign-in, legacy redirects, role isolation, Admin in-session Back Office switching, missing migration denial, private KYC access, granular staff permissions, staff Auth invitations and linked accounts, Admin settings, invite password setup and logout (mock service).');
-}catch(e){console.error(log);throw e;}finally{next.kill();await new Promise(r=>mock.close(r));}
+}catch(e){console.error(log);throw e;}finally{local.close();next.kill();await new Promise(r=>mock.close(r));}

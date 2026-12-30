@@ -1,5 +1,7 @@
+import {after} from 'next/server';
+import {reserveAuthMail,deliverAuthMail,mailOrigin} from '../../../lib/auth-mail.mjs';
 import {cleanEmail} from '../../../lib/email-html.mjs';
-import { supabaseServer, supabaseInviteAdmin, originFor, SetupError } from '../../../lib/supabase-server.mjs';
+import { recoveryClient, supabaseServer, supabaseInviteAdmin, originFor, SetupError } from '../../../lib/supabase-server.mjs';
 import {adminSmtp,loadSmtp,saveSmtp,deliveryConfig} from '../../../lib/smtp-settings.mjs';
 import {sendTestEmail,classifySmtpError} from '../../../lib/smtp.mjs';
 import {scheduleMail,drainMailQueue} from '../../../lib/mail-worker.mjs';
@@ -113,6 +115,15 @@ export async function GET(request){
   return json({...result,admin:{users,audit,staffPermissions,templates,integrations,outbox,smtp:await adminSmtp(),invitesConfigured:Boolean(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)}});
  } catch(e){return fail(e)}
 }
+async function prepareAuthMail(request,email,kind){
+ const origin=mailOrigin(),c=await loadSmtp();
+ if(!origin||!c.ready||!c.enabled)return {failure:json({error:'Account email is unavailable. Contact the portal administrator.'},503)};
+ const service=supabaseInviteAdmin();
+ try{
+  if(!await reserveAuthMail(service,email,kind,request))return {failure:json({error:'Too many email requests. Please wait before trying again.'},429)};
+  return {service,origin,config:await deliveryConfig(c)};
+ }catch{return {failure:json({error:'Email service unavailable. Ask the administrator to check mail settings and migration 0010.'},503)}}
+}
 export async function POST(request){
  try{
   if(!request.headers.get('content-type')?.startsWith('application/json')||request.headers.get('sec-fetch-site')==='cross-site')return json({error:'Invalid request.'},403);
@@ -134,10 +145,44 @@ export async function POST(request){
    if(!['auto','client'].includes(requested))return json({error:'Staff accounts must be provisioned by the administrator.'},403);
    const name=text(data.name,80),country=text(data.country,80),email=emailOf(data.email),password=data.password;
    if(name.length<2||!country||!validEmail(email)||!validPassword(password)||data.confirmPassword!==password||data.agree!==true)return json({error:'Enter valid details, match both passwords (12–128 characters), and accept the portal notice.'},400);
-   const {data:registered,error}=await s.auth.signUp({email,password,options:{data:{name,country},emailRedirectTo:originFor(request)+'/auth/callback'}});
-   if(error)return json({error:error.code==='over_email_send_rate_limit'?'Too many email requests. Please try again later.':'Registration could not be completed. Check your email and password or contact support.'},error.status===429?429:400);
-   if(registered.session&&registered.user?.id)scheduleMail(registered.user.id);
-   return json({ok:true,needsConfirmation:!registered.session},201);
+   const mail=await prepareAuthMail(request,email,'signup');
+   if(mail.failure)return mail.failure;
+   const {data:generated,error}=await mail.service.auth.admin.generateLink({type:'signup',email,password,options:{data:{name,country}}});
+   if(error)return json({error:'Could not register. If already registered, sign in or request a password reset.'},400);
+   try{await deliverAuthMail(mail.config,mail.origin,'signup',generated)}
+   catch{return json({error:'Verification email could not be delivered. Retry registration in a minute or contact support.'},502)}
+   return json({ok:true,needsConfirmation:true},201);
+  }
+  if(action==='forgot-password'){
+   const email=emailOf(data.email);
+   if(!validEmail(email))return json({error:'Enter a valid email address.'},400);
+   const mail=await prepareAuthMail(request,email,'recovery');
+   if(mail.failure)return mail.failure;
+   // The response and timing do not depend on whether the address exists.
+   after(async()=>{
+    try{
+     const {data:generated,error}=await mail.service.auth.admin.generateLink({type:'recovery',email});
+     if(!error&&generated?.user?.email_confirmed_at)await deliverAuthMail(mail.config,mail.origin,'recovery',generated);
+     else if(error&&error.status>=500)console.error('Recovery link generation failed.');
+    }catch{console.error('Recovery email delivery failed. Check Admin mail settings.')}
+   });
+   return json({ok:true,message:'If the address belongs to a verified account, a reset link will arrive shortly.'});
+  }
+  if(action==='use-email-link'){
+   const {token,kind,password,confirmPassword}=data;
+   if(!['signup','invite','recovery'].includes(kind)||typeof token!=='string'||!/^[a-zA-Z0-9_-]{20,512}$/.test(token))return json({error:'Invalid email link.'},400);
+   const reset=kind==='recovery';
+   if(reset&&(!validPassword(password)||password!==confirmPassword))return json({error:'Enter matching passwords of 12–128 characters.'},400);
+   const client=reset?recoveryClient():s;
+   const {data:verified,error}=await client.auth.verifyOtp({token_hash:token,type:kind});
+   if(error||!verified?.session||!verified.user?.id)return json({error:'This link has expired or was already used. Request a new link.'},400);
+   if(reset){
+    try{
+     const {error:updateError}=await client.auth.updateUser({password});
+     if(updateError)return json({error:'Password change failed. Request a new link and choose a different password.'},400);
+    }finally{await client.auth.signOut({scope:'local'}).catch(()=>{})}
+   }else if(kind==='signup')scheduleMail(verified.user.id);
+   return json({ok:true});
   }
   if(action==='login'){
    const email=emailOf(data.email),password=data.password;
@@ -215,15 +260,19 @@ export async function POST(request){
    const name=text(data.name,80),country=text(data.country,80),email=emailOf(data.email),type=data.initialAccount||'none',label=text(data.label,60)||(type==='live'?'Live USD account':'Demo USD account');
    if(name.length<2||!country||!validEmail(email)||!['none','demo','live'].includes(type))return json({error:'Enter valid client details.'},400);
    if(type!=='none'&&!permissions.includes('account_create'))return json({error:'Account creation permission is required for an initial account.'},403);
-   const existing=await query(s.from('aj_profiles').select('id').eq('email',email).limit(1));
-   if(existing.length)return json({error:'A client already uses this email. Link accounts from their existing client record.'},409);
-   const service=supabaseInviteAdmin();
-   const {data:invited,error:inviteError}=await service.auth.admin.inviteUserByEmail(email,{data:{name,country},redirectTo:originFor(request)+'/auth/callback'});
-   if(inviteError||!invited?.user?.id)return json({error:'Invitation could not be created. Verify the email is new and Supabase Auth SMTP is configured.'},400);
+   const existing=await query(s.from('aj_profiles').select('id,invite_pending').eq('email',email).limit(1));
+   if(existing.length&&!existing[0].invite_pending)return json({error:'A client already uses this email. Link accounts from their existing client record.'},409);
+   const mail=await prepareAuthMail(request,email,'invite');
+   if(mail.failure)return mail.failure;
+   const {data:invited,error:inviteError}=await mail.service.auth.admin.generateLink({type:'invite',email,options:{data:{name,country}}});
+   if(inviteError||!invited?.user?.id)return json({error:'Invitation could not be created. Check whether the client has already confirmed their email.'},400);
+   try{await deliverAuthMail(mail.config,mail.origin,'invite',invited)}
+   catch{return json({error:'Client created but invitation delivery was not confirmed. Retry with the same email after one minute. No trading account was added.'},502)}
    const id=invited.user.id, warnings=[];
    const {error:auditError}=await s.rpc('aj_portal_action',{p_action:'staff-record-invite',p_payload:{id}});
    if(auditError)warnings.push('Invitation created, but recording the invitation audit failed.');
-   if(type!=='none'){
+   if(existing.length&&type!=='none')warnings.push('Invitation resent. Add any required account from the existing client record.');
+   if(!existing.length&&type!=='none'){
     const {error:accountError}=await s.rpc('aj_portal_action',{p_action:'staff-create-account',p_payload:{id,account_type:type,label}});
     if(accountError)warnings.push('Invitation created, but the initial account was not created. Add the account later.');
    }

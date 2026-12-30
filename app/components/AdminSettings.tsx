@@ -47,7 +47,7 @@ export function SmtpSettings({status:s={},busy,onSave,onTest,onProcess}:{status?
    required={key==='user'||key==='password'?loginRequired:true} onChange={e=>set({...form,[key]:e.target.value})}/></label>;
  return <form className="settings-form" style={{maxWidth:850}} onSubmit={e=>{e.preventDefault();onSave({...form,version:s.version})}}>
   <div className="integration-state"><Server size={25}/><div><b>{s.ready?(s.enabled?'Automatic delivery enabled':'SMTP configured — delivery paused'):'Set up your mail server'}</b>
-   <p>{s.problem||'Manage welcome, trading account and KYC emails.'}</p></div></div>
+   <p>{s.problem||'One connection for email verification, password resets, invitations and client notifications.'}</p></div></div>
   <fieldset disabled={busy||!s.editable} style={{border:0,padding:0,minWidth:0,margin:0}} className="settings-fields">
    {field('host','SMTP host','smtp.example.com',253)}
    <label>Port and encryption<select value={form.port} onChange={e=>set({...form,port:Number(e.target.value)})}><option value={587}>587 — STARTTLS</option><option value={465}>465 — TLS</option></select></label>
@@ -57,7 +57,7 @@ export function SmtpSettings({status:s={},busy,onSave,onTest,onProcess}:{status?
    {field('password','SMTP password',loginRequired?'Password or app password':'••••••••••••',1024)}
   </fieldset>
   {s.hasLogin&&<small className="muted">{loginRequired?'Enter both login fields to change the connection.':'Leave both login fields blank to keep your saved credentials.'}</small>}
-  <label className="settings-check" style={{alignSelf:'flex-start'}}><input type="checkbox" checked={form.enabled} disabled={busy||!s.editable} onChange={e=>set({...form,enabled:e.target.checked})}/>Automatic delivery</label>
+  <label className="settings-check" style={{alignSelf:'flex-start'}}><input type="checkbox" checked={form.enabled} disabled={busy||!s.editable} onChange={e=>set({...form,enabled:e.target.checked})}/>Automatic delivery (including account access emails)</label>
   <div className="smtp-actions">
    <button className="btn blue" type="submit" disabled={busy||!s.editable||!changed}><Save size={17}/>Save settings</button>
    <button type="button" className="btn outline" disabled={busy||changed||!s.ready} onClick={onTest}><Mail size={17}/>Send test to my email</button>

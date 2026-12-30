@@ -68,3 +68,18 @@ test('HTML mail includes a text alternative and filters active markup',async()=>
  await sendMessage({sendMail:async data=>{mail=data;return {accepted:['test@example.com']}}},{fromEmail:'portal@example.com'},{id:'1',recipient:'test@example.com',subject:'Hello',is_html:true,body:'<p style="color:#2456ab" onclick="alert()">Welcome <strong>Ali</strong></p><script>bad()</script>'});
  assert.match(mail.html,/color:#2456ab/);assert.doesNotMatch(mail.html,/onclick|script/);assert.match(mail.text,/Welcome Ali/);
 });
+test('All account emails use the same transport with one-time links in HTML and text',async()=>{
+ const {mailOrigin,deliverAuthMail}=await import('../lib/auth-mail.mjs');
+ assert.equal(mailOrigin({AJ_PORTAL_ORIGIN:'http://example.com'}),null);
+ assert.equal(mailOrigin({VERCEL_PROJECT_PRODUCTION_URL:'portal.example.com'}),'https://portal.example.com');
+ const c=smtpConfig(env),token='a'.repeat(64);
+ for(const kind of ['invite','signup','recovery']){
+  let mail;
+  const factory=cfg=>{assert.equal(cfg,c);return {async sendMail(v){mail=v;return {accepted:['user@example.com']}}}};
+  const link={user:{email:'user@example.com'},properties:{hashed_token:token}};
+  await deliverAuthMail(c,'https://portal.example.com',kind,link,factory);
+  assert.ok(mail.text.includes('https://portal.example.com/auth/access#kind='+kind+'&token='+token),mail.text);
+  assert.ok(mail.html.includes('#kind='+kind+'&amp;token='+token));
+  await assert.rejects(()=>deliverAuthMail(c,'https://portal.example.com',kind,link,()=>({async sendMail(){throw Error('send failed')}})),/send failed/);
+ }
+});
