@@ -36,22 +36,33 @@ export function IntegrationEditor({category,record,busy,onSave}:{category:Integr
 }
 
 
-export function SmtpSettings({status,busy,onTest,onProcess}:{status?:Row,busy:boolean,onTest:()=>void,onProcess:()=>void}){
- const configured=Boolean(status?.ready),enabled=Boolean(status?.enabled);
- return <div className="settings-form" style={{maxWidth:850}}>
-  <div className="integration-state"><Server size={25}/><div><b>{configured?(enabled?'Automatic delivery enabled':'SMTP configured — delivery paused'):'SMTP not configured'}</b><p>{configured?'Send a test email to verify the connection. SMTP acceptance does not guarantee inbox delivery.':'Add the missing server-side environment variables in Vercel and redeploy.'}</p></div></div>
-  <div className="settings-fields">
-   <label>SMTP host<input readOnly value={status?.host||'Not set'}/></label>
-   <label>SMTP port<input readOnly value={status?.port||587}/></label>
-   <label>Encryption<input readOnly value={status?.port===465?'TLS (465)':'STARTTLS (587)'}/></label>
-   <label>Sender name<input readOnly value={status?.fromName||'AJ Portal'}/></label>
-   <label>Sender email<input readOnly value={status?.fromEmail||'Not set'}/></label>
-   <label>Recovery scheduler<input readOnly value={status?.cronConfigured?'Secret configured':'CRON_SECRET missing'}/></label>
+export function SmtpSettings({status:s={},busy,onSave,onTest,onProcess}:{status?:Row,busy:boolean,onSave:(v:Row)=>void,onTest:()=>void,onProcess:()=>void}){
+ const initial={host:String(s.host||''),port:Number(s.port||587),fromName:String(s.fromName||'AJ Portal'),fromEmail:String(s.fromEmail||''),user:'',password:'',enabled:Boolean(s.enabled)};
+ const [form,set]=useState(initial);
+ const changed=JSON.stringify(form)!==JSON.stringify(initial);
+ const loginRequired=!s.hasLogin||form.host!==initial.host||form.port!==initial.port||!!form.user||!!form.password;
+ const field=(key:'host'|'fromName'|'fromEmail'|'user'|'password',label:string,placeholder:string,maxLength:number)=>
+  <label>{label}<input type={key==='password'?'password':key==='fromEmail'?'email':'text'} value={form[key]} maxLength={maxLength} placeholder={placeholder}
+   autoComplete={key==='password'?'new-password':'off'} spellCheck={false}
+   required={key==='user'||key==='password'?loginRequired:true} onChange={e=>set({...form,[key]:e.target.value})}/></label>;
+ return <form className="settings-form" style={{maxWidth:850}} onSubmit={e=>{e.preventDefault();onSave({...form,version:s.version})}}>
+  <div className="integration-state"><Server size={25}/><div><b>{s.ready?(s.enabled?'Automatic delivery enabled':'SMTP configured — delivery paused'):'Set up your mail server'}</b>
+   <p>{s.problem||'One connection for email verification, password resets, invitations and client notifications.'}</p></div></div>
+  <fieldset disabled={busy||!s.editable} style={{border:0,padding:0,minWidth:0,margin:0}} className="settings-fields">
+   {field('host','SMTP host','smtp.example.com',253)}
+   <label>Port and encryption<select value={form.port} onChange={e=>set({...form,port:Number(e.target.value)})}><option value={587}>587 — STARTTLS</option><option value={465}>465 — TLS</option></select></label>
+   {field('fromName','Sender name','AJ Portal',100)}
+   {field('fromEmail','Sender email','support@example.com',254)}
+   {field('user','SMTP username',loginRequired?'Provider username':'Saved username',320)}
+   {field('password','SMTP password',loginRequired?'Password or app password':'••••••••••••',1024)}
+  </fieldset>
+  {s.hasLogin&&<small className="muted">{loginRequired?'Enter both login fields to change the connection.':'Leave both login fields blank to keep your saved credentials.'}</small>}
+  <label className="settings-check" style={{alignSelf:'flex-start'}}><input type="checkbox" checked={form.enabled} disabled={busy||!s.editable} onChange={e=>set({...form,enabled:e.target.checked})}/>Automatic delivery (including account access emails)</label>
+  <div className="smtp-actions">
+   <button className="btn blue" type="submit" disabled={busy||!s.editable||!changed}><Save size={17}/>Save settings</button>
+   <button type="button" className="btn outline" disabled={busy||changed||!s.ready} onClick={onTest}><Mail size={17}/>Send test to my email</button>
+   <button type="button" className="btn outline" disabled={busy||changed||!s.ready||!s.enabled} onClick={onProcess}>Process queued emails</button>
   </div>
-  {!configured&&<div className="notice settings-note"><Info size={18}/><span>Missing or invalid: {(status?.missing||['SMTP configuration']).join(', ')}</span></div>}
-  <div className="notice settings-note"><LockKeyhole size={18}/><span>SMTP username and password are configured only in Vercel → Settings → Environment Variables. They are never returned to this interface.</span></div>
-  <div className="notice settings-note"><Info size={18}/><span>Welcome, trading account and KYC notifications use this SMTP connection. Email verification and invitations still use Supabase Auth SMTP. New client notifications wait until email confirmation and invitation setup are complete.</span></div>
-  <div className="smtp-actions"><button type="button" className="btn blue" disabled={busy||!configured} onClick={onTest}><Mail size={17}/> Send test to my email</button><button type="button" className="btn outline" disabled={busy||!configured||!enabled} onClick={onProcess}>Process queued emails</button></div>
-  <p className="muted">The test is sent to your verified administrator email. Automatic delivery starts after setting SMTP_ENABLED=true and redeploying.</p>
- </div>
+  <p className="muted">{changed?'Save your changes before testing.':'Tests go to your verified administrator email.'} Recovery scheduler {s.cronConfigured?'configured':'requires CRON_SECRET'}.</p>
+ </form>
 }

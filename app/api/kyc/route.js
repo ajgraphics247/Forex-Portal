@@ -1,3 +1,4 @@
+import {scheduleMail} from '../../../lib/mail-worker.mjs';
 import { supabaseServer, originFor, SetupError } from '../../../lib/supabase-server.mjs';
 
 export const runtime='nodejs';
@@ -68,6 +69,7 @@ export async function POST(request){
   if(uploadErr){await discard(s,draft.id,draft.path);return error('File could not be uploaded. Retry or discard the unfinished upload.',502)}
   const {error:finishErr}=await s.rpc('aj_kyc_finalize',{p_id:draft.id});
   if(finishErr){await discard(s,draft.id,draft.path);return error('Document submission could not be completed. Retry or discard the unfinished upload.',409)}
+  scheduleMail(profile.id);
   return json({ok:true,id:draft.id},201);
  }catch(e){return fail(e)}
 }

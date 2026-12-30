@@ -395,3 +395,126 @@ test('HTML editor upgrade, permissions, event routing, escaping and claims',asyn
  for(let i=0;i<6;i++){msg=(await result('select public.aj_claim_email($1) as msg',[id]))[0].msg;if(msg?.id===row.id)break}
  assert.equal(msg.is_html,true);
 });
+test('SMTP storage is private and only the service can write for an active admin',async()=>{
+ await owner();await pg.exec(await readFile(new URL('../supabase/migrations/0009_admin_smtp.sql',import.meta.url),'utf8'));
+ const store=(who,v=null)=>result('select public.aj_store_smtp($1,$2,$3)',[who,'x'.repeat(100),v]);
+ for(const id of [staff,one,admin]){
+  await as(id);
+  await assert.rejects(()=>result('select public.aj_read_smtp()'),/permission denied/);
+  await assert.rejects(()=>store(admin),/permission denied/);
+  await assert.rejects(()=>result('select * from aj_private.smtp_settings'),/permission denied/);
+ }
+ await as(null,'service_role');
+ await assert.rejects(()=>store(staff),/Administrator/);
+ await store(admin);
+ const saved=(await result('select public.aj_read_smtp() as s'))[0].s;
+ assert.equal(saved.sealed,'x'.repeat(100));
+ await assert.rejects(()=>store(admin),/Settings changed/);
+ await store(admin,saved.updated);
+});
+test('Account email throttle is service-only and counts repeated sends',async()=>{
+ await owner();await pg.exec(await readFile(new URL('../supabase/migrations/0010_auth_mail.sql',import.meta.url),'utf8'));
+ const allow=async(kind='signup')=>(await result('select public.aj_allow_auth_mail($1,$2,$3) as ok',['a'.repeat(64),'b'.repeat(64),kind]))[0].ok;
+ await as(admin);await assert.rejects(()=>allow(),/permission denied/);
+ await as(null,'service_role');assert.equal(await allow(),true);assert.equal(await allow(),false);
+ assert.equal(await allow('recovery'),true);assert.equal(await allow('other'),false);
+});
+test('Editable account mail stays private, with opt-in support and funding triggers',async()=>{
+ await owner();
+ await pg.exec(await readFile(new URL('../supabase/migrations/0011_message_templates.sql',import.meta.url),'utf8'));
+ const id=crypto.randomUUID();await addUser(id,'activity@example.com','Client Example');
+ const read=()=>result("select public.aj_access_template('password_reset',$1) as t",[id]);
+ const save=t=>result('select public.aj_save_template($1::jsonb)',[JSON.stringify(t)]);
+ await as(admin);
+ const rows=await result("select * from public.aj_email_templates where event_code=code");
+ assert.equal(rows.length,15);
+ const reset=rows.find(t=>t.code==='password_reset');
+ await assert.rejects(()=>save({...reset,body:'Missing'}),/aj_access_template/);
+ await assert.rejects(()=>save({...reset,enabled:false}),/aj_access_template/);
+ await save({...reset,subject:'Your link',body:'<a href="{{password_reset_link}}">Reset</a>'});
+ await assert.rejects(read,/permission denied/);
+ for(const t of rows.filter(t=>/^(funding_|ticket_)/.test(t.code))){assert.equal(t.enabled,false);await save({...t,enabled:true})}
+ await as(null,'service_role');
+ const [{t}]=await read();assert.equal(t.subject,'Your link');assert.equal(t.name,'Client Example');
+ await owner();
+ await pg.query("insert into public.aj_tickets(user_id,subject,message,account_type) values($1,'Help <a>','message','demo')",[id]);
+ await pg.query("update public.aj_tickets set reply='Private reply' where user_id=$1",[id]);
+ await pg.query("insert into public.aj_requests(user_id,kind,amount,account_type) values($1,'Deposit',1540,'demo')",[id]);
+ await pg.query("update public.aj_requests set status='Approved' where user_id=$1",[id]);
+ const sent=await result("select template_code, body from public.aj_email_outbox where user_id=$1 and template_code in ('ticket_received','ticket_reply','funding_received','funding_status','email_verification','password_reset','password_changed','client_invitation')",[id]);
+ assert.equal(sent.length,4);
+ for(const row of sent){
+  assert.doesNotMatch(row.body,/Private reply|{{/);
+  if(row.template_code.startsWith('ticket'))assert.match(row.body,/Help &lt;a&gt;/);
+  else assert.match(row.body,/USD 15.40/);
+ }
+});
+test('Draft tests, permissions, all built-ins, and event-specific routing',async()=>{
+ const {draftTest}=await import('../lib/template-test.mjs');
+ await owner();
+ const before=await result('select count(*) from public.aj_email_outbox');
+ await pg.exec(await readFile(new URL('../supabase/migrations/0012_template_library.sql',import.meta.url),'utf8'));
+ assert.deepEqual(await result('select count(*) from public.aj_email_outbox'),before);
+ const reserve=()=>result('select public.aj_reserve_template_test()');
+ await as(staff);await assert.rejects(reserve,/administrator/);
+ await as(admin);
+ const rows=await result('select * from public.aj_email_templates where event_code=code');
+ assert.equal(rows.length,35);
+ const save=t=>result('select public.aj_save_template($1::jsonb)',[JSON.stringify(t)]);
+ for(const t of rows){
+  const sample=draftTest({...t,recipient:'admin@example.com'});
+  assert.doesNotMatch(sample.subject+sample.body,/{{|token=/);
+  assert.match(sample.subject,/^\[TEST\]/);
+  if(/^(trading|investor)_password_/.test(t.code)){
+   await assert.rejects(()=>save({...t,enabled:true}),/aj_no_platform_delivery/);
+  }else if(!t.enabled)await save({...t,enabled:true});
+ }
+ for(let i=0;i<30;i++)await reserve();
+ await assert.rejects(reserve,/limit/);
+ await owner();
+ const id=crypto.randomUUID();
+ await addUser(id,'additional@example.com','Alex Test');
+ const run=sql=>pg.query(sql,[id]);
+ await run("update public.aj_profiles set name='Alex New' where id=$1");
+ await run("update public.aj_profiles set status='suspended' where id=$1");
+ await run("update public.aj_profiles set status='active' where id=$1");
+ await run("insert into public.aj_accounts(user_id,label,account_type,status,balance) values($1,'Live USD','live','Pending',0)");
+ for(const k of ['identity','address']){
+  await pg.query("insert into public.aj_kyc_documents(user_id,kind,storage_path,mime_type,size_bytes) values($1,$2,$3,'image/png',242)",[id,k,id+'/'+k]);
+  await run("update public.aj_kyc_documents set status='Pending' where status='Uploading' and user_id=$1");
+  await run("update public.aj_kyc_documents set status='Approved' where status='Pending' and user_id=$1");
+ }
+ await run("insert into public.aj_tickets(user_id,subject,message) values($1,'Help','Answer please')");
+ await run("update public.aj_tickets set reply='OK',status='Resolved' where user_id=$1");
+ for(const type of ['Deposit','Withdrawal'])for(const mode of ['demo','live']){
+  await pg.query("insert into public.aj_requests(user_id,kind,amount,account_type) values($1,$2,12345,$3)",[id,type,mode]);
+  await pg.query("update public.aj_requests set status=$2 where user_id=$1 and status='Pending'",[id,mode==='live'?'Reviewed':'Approved']);
+ }
+ const sent=await result('select template_code,body from public.aj_email_outbox where user_id=$1',[id]);
+ const codes=sent.map(x=>x.template_code);
+ for(const code of ['profile_updated','account_reactivated','live_review_ready','ticket_resolved','deposit_approved','deposit_reviewed','withdrawal_approved','withdrawal_reviewed'])assert.equal(codes.filter(x=>x===code).length,1,code);
+ for(const code of ['kyc_submitted','kyc_document_approved','deposit_received','withdrawal_received'])assert.equal(codes.filter(x=>x===code).length,2,code);
+ for(const code of ['funding_status','funding_received','ticket_reply','demo_funding_status'])assert.ok(!codes.includes(code),code);
+});
+test('Brand migration updates only stock templates, with no retroactive queue changes',async()=>{
+ await owner();
+ const before=await result('select * from public.aj_email_templates order by code');
+ const outbox=await result('select * from public.aj_email_outbox order by id');
+ const sql=await readFile(new URL('../supabase/migrations/0013_branded_emails.sql',import.meta.url),'utf8');
+ await pg.exec(sql);
+ const rows=await result('select * from public.aj_email_templates order by code');
+ assert.equal(rows.length,before.length);
+ for(const [i,t] of rows.entries()){
+  assert.equal(t.enabled,before[i].enabled);
+  if(t.code.startsWith('custom_')||['password_reset','welcome','demo_created'].includes(t.code))assert.deepEqual(t,before[i]);
+ }
+ assert.match(rows.find(x=>x.code==='demo_funding_status').body,/aj-mark/);
+ assert.deepEqual(await result('select * from public.aj_email_outbox order by id'),outbox);
+ await pg.exec(sql);
+ assert.deepEqual(await result('select * from public.aj_email_templates order by code'),rows);
+ const id=crypto.randomUUID();await addUser(id,'design@example.com','Zara Example');
+ await pg.query("insert into public.aj_requests(user_id,kind,amount,account_type) values($1,'Withdrawal',14900,'live')",[id]);
+ const [row]=await result("select body from public.aj_email_outbox where user_id=$1 and template_code='withdrawal_received'",[id]);
+ assert.match(row.body,/Hello Zara,/);assert.match(row.body,/USD 149.00/);
+ assert.doesNotMatch(row.body.replaceAll('{{portal_link}}',''),/{{/);
+});

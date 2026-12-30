@@ -2,6 +2,82 @@
 
 A white-and-blue Forex portal with independent Client, Back Office, and Admin workspaces. There is no public marketing website. Users sign in and register with Supabase Auth, and all portal data is persisted in Supabase PostgreSQL. This replaces the previous local SQLite backend. No real trading or payments are connected. Platform, payment and analytics integrations are saved configuration only. V9 sends transactional emails over SMTP once configured and explicitly enabled.
 
+## Version 10.5 — Blue and white email designs
+
+1. Back up the database. On V10.4 with 0012 installed, deploy the new project first so queued messages can resolve the portal address. Keep existing SMTP settings. Use AJ_PORTAL_ORIGIN for your own HTTPS domain, or the existing Vercel production origin. Older versions need any missing numbered migrations in order.
+2. Run only `supabase/migrations/0013_branded_emails.sql` once in Supabase SQL Editor after 0012. The result lists updated factory codes. No mail is sent by this migration. On a fresh V10.4 template set, 35 rows update. Any changed subject or body preserves the entire existing pair. Enabled flags, custom templates and outbox snapshots are untouched.
+3. For a preserved entry, open Admin → Email templates, select the message and click **Load AJ Portal design**. Review or edit its subject and message, use **Send Test Email**, then save. Reset changes restores the saved version before you commit. You can also start a custom template from the design matching its event.
+4. Before enabling automatic delivery, check an actual test inbox. The four investor and trading password drafts remain test only. Existing opt-in and delivery rules are unchanged.
+
+The logo reproduces the portal's AJ monogram and wordmark as styled text. The chart motif uses HTML cells, so no external images, web fonts or remote stylesheets are necessary. Each body is an editable fragment with table layout, inline CSS, and a plain-text delivery alternative. Buttons for verification, recovery and invitations use the matching one-time link. Other buttons use `{{portal_link}}`, resolved to the portal home at send time. Sign in and follow the instructions for the relevant section. Generated links in draft tests are inactive.
+
+## Version 10.4 — Draft email testing and notification library
+
+If migration 0011 is installed, back up your database and run only `supabase/migrations/0012_template_library.sql` once in Supabase SQL Editor. Earlier versions require the missing migrations in numeric order. Deploy the full source and lockfile. No SMTP changes are needed. The migration preserves prior templates and settings. It adds 20 disabled templates for a total of 35 built-ins. It sends no historical email.
+
+### Send a test before saving
+
+Open Admin → Email templates. Select a template or create a draft and choose its event. Enter a subject and message in Visual or Code. Select **Send Test Email**, enter one recipient address, and click **Send test**. The suggested address is your administrator email. Close the dialog to continue editing. Save only when satisfied.
+
+The configured Admin SMTP connection sends the current draft directly with a [TEST] subject prefix. Placeholder values are illustrative. System-generated links use example.invalid. Links you write yourself and hosted images remain in the message. The test works with disabled templates or paused automatic delivery. It neither saves nor enables the template, creates a client, issues a token, nor writes the message to the client outbox. Verified admins may request up to 30 tests per ten minutes. The audit log records a test request without the recipient or draft. Provider acceptance does not confirm inbox placement.
+
+### Event behavior
+
+- KYC Document Submitted and KYC Document Approved apply per document. Existing KYC Verified covers full verification. Live Account Ready for Review applies when verification completes with a pending live application.
+- Portal Password Set applies when an invited client finishes setup. Password Reset and Password Changed remain the portal recovery emails. Investor and trading password request and change messages are editable, test-only drafts until an external trading platform provides these events. No passwords or access tokens are sent in tests.
+- Ticket Resolved takes priority over Support Reply on the first resolution. Later replies use Support Reply.
+- Deposit and withdrawal received messages apply to both live and demo requests. Approved is demo only, reviewed is live only, and rejected covers both. These emails report request states only. No money moves.
+- Specific enabled deposit or withdrawal templates take priority over Demo Funding Update and then the general funding templates. The first event with enabled templates wins. Each enabled template for that winning event sends one email.
+- Profile Updated covers name or country changes. Account Reactivated applies to restored client access. Demo Funding Update complements the existing demo account creation message.
+- All new automatic notifications are opt-in. Enable individual messages after review. Existing account access mail settings are unchanged.
+
+## Version 10.3 — Editable account, support and funding emails
+
+Back up the database. If you have V10.2 or V10.2.1 with 0010 installed, run only `supabase/migrations/0011_message_templates.sql` once in the Supabase SQL Editor. For older databases run missing numbered migrations in order. Deploy the updated code and lockfile. Existing SMTP settings and templates are preserved. The migration sends no mail for past activity.
+
+In Admin → Email templates, choose the message and edit the subject and HTML. Select text in Visual and click Insert variable to turn it into a link, or place the cursor to insert a new link. In Code use the variable as the full href, for example `<a href="{{password_reset_link}}">Choose a new password</a>`. A variable on its own in the body also becomes clickable. Save and test with a dedicated test account. Previews use sample addresses.
+
+| Template | Variables specific to the message | Delivery |
+| --- | --- | --- |
+| Email Verification | `{{verification_link}}` | Registration |
+| Password Reset | `{{password_reset_link}}` | Forgot password |
+| Client Invitation | `{{invitation_link}}` | New or resent Back Office invitation |
+| Password Changed | `{{portal_link}}` | After a successful portal password reset |
+| Support Ticket Received and Support Reply | `{{ticket_subject}}`, `{{ticket_id}}`, `{{account_type}}` | Ticket creation or a changed reply |
+| Funding Request Received and Funding Status Update | `{{request_type}}`, `{{request_amount}}`, `{{request_status}}`, `{{account_type}}` | Request creation or a changed status |
+
+The first three messages require their own single-use link. All four account messages also support the public portal link. Their enabled state is locked to prevent accidental lockouts and duplicate sends. Keep automatic delivery enabled in Mail server. The application uses its built-in fallback if account templates cannot be loaded. It sends actual links directly, outside the shared outbox. Password Changed is a best-effort notification and cannot undo a successful reset. Access templates only apply to flows initiated through this portal.
+
+The four new support and funding templates start disabled. Enable each after reviewing it. The defaults keep support replies inside the portal and distinguish funding requests from real transfers. These messages use the existing queue and verified-recipient rules.
+
+## Version 10.2.0 — Shared SMTP for account emails
+
+### Existing V10.1 installation
+
+1. Back up your database. If migration 0009 is already installed, run only `supabase/migrations/0010_auth_mail.sql` once in Supabase SQL Editor. For earlier versions, run the missing numbered migrations in order. The new table contains rate limits only.
+2. Deploy the complete source and lockfile, retaining the existing server-only Supabase secret and any SMTP_SETTINGS_KEY. Keep Supabase email login and email confirmation enabled.
+3. The portal builds links from AJ_PORTAL_ORIGIN or Vercel's production domain, falling back to VERCEL_URL. For a custom domain, set AJ_PORTAL_ORIGIN to your exact HTTPS portal origin. Set a separate trusted origin for any preview using a separate database. For local development use http://localhost:3000.
+4. In Admin → Mail server, test your existing connection and enable automatic delivery. Pausing delivery also pauses new access emails. No separate Supabase SMTP credentials or Auth email hook are needed for these portal flows. Never remove credentials used by other apps.
+5. Verify with a new test registration, Forgot password? on an existing verified account, and a Back Office invitation. Check the domain on each email and ensure click tracking preserves the full link, including its fragment. Disable provider link rewriting if it breaks links.
+
+### How it works
+
+Supabase Auth generates and validates one-time links. AJ Portal sends them directly using the Admin connection. Real access links stay out of the shared outbox and previews. Existing welcome, account and KYC emails still use the queue. Messages initiated outside this application, such as direct Supabase Dashboard invitations, use that system's own configuration.
+
+Opening an email link displays a confirmation or password form. Submit the form to consume the link. For expired verification links, repeat registration with the same details. For expired invitations, staff can submit the same pending address again without duplicating trading accounts. For a reset, request another email. The password reset form uses an isolated session and returns to sign-in.
+
+Requests are limited per address and flow to once per minute, six total per address per hour, and 30 per Vercel client IP per ten minutes. When trusted IP information is unavailable the network limit is shared. For public deployments configure abuse protection for the registration and reset endpoints. This portal uses privileged link generation after its own registration checks. Restrict the registration route separately if you intend to close registration.
+
+On a brand-new installation without an administrator, create a confirmed account for yourself through the Supabase dashboard and follow section 5 starting at step 3. Alternatively configure the environment fallback for the first registration. Existing administrators do not need this step.
+
+## Version 10.1.0 — Admin mail server
+
+Back up the database. On V10 with migration 0008 applied, run only `supabase/migrations/0009_admin_smtp.sql` once in Supabase SQL Editor. Earlier versions need the missing numbered migrations in order. Deploy the updated source and lockfile with the existing server-only SUPABASE_SECRET_KEY (or legacy SUPABASE_SERVICE_ROLE_KEY). Keep CRON_SECRET for scheduled retries.
+
+In Admin → Mail server, set the provider hostname, TLS port, sender and credentials. Save with automatic delivery paused, send a test to your verified admin address, then enable automatic delivery and save. Queued messages become eligible for the next worker run. Back Office accounts cannot edit or retrieve this connection.
+
+Existing SMTP environment settings are the fallback until the first panel save. After that, change delivery settings in the panel. Leave both login fields blank to retain credentials on the same host and port. Saved credentials are encrypted on the server. An optional dedicated random SMTP_SETTINGS_KEY can be set before first save. Without it, the server derives a key from the existing service secret. Rotating the selected key or changing project URL requires re-entering SMTP details. The worker pauses if it cannot decrypt the settings.
+
 ## Version 10.0.0 — Email templates
 
 For V9 databases with migration 0007 installed, back up the database and run only `supabase/migrations/0008_email_editor.sql` once in Supabase SQL Editor. Deploy this project with its updated package-lock.json. Keep existing Supabase and SMTP settings. Older databases require the missing numbered migrations in order.
@@ -10,7 +86,7 @@ In Admin → Email templates, choose an existing template or Add new template. C
 
 Visual supports formatting, colors, lists, alignment and links on selected text. Code accepts HTML fragments with inline CSS up to 60,000 characters. Use absolute HTTPS image URLs. Scripts, unsupported markup and unsafe styles are filtered. Remote images are blocked in the editor and preview. SMTP sends HTML plus a text alternative. Existing plain-text templates remain plain text until edited and saved. Existing queued bodies retain their original format.
 
-Click a variable to insert it at the cursor in the subject or message. The sample preview uses illustrative data. Dates and times use UTC at queue creation. Account name and type apply only to account events. First name uses the first word and last name uses the remaining words. Verify a test client's message in Email outbox before enabling additional templates for production.
+In V10.2.1, place the cursor in the subject, Visual editor or Code editor. Click Insert variable and choose from the popup. Press Escape or use the close button to cancel. This interface update requires no additional SQL after V10.2. The sample preview uses illustrative data. Dates and times use UTC at queue creation. Account name and type apply only to account events. First name uses the first word and last name uses the remaining words. Verify a test client's message in Email outbox before enabling additional templates for production.
 
 ## V9 — automatic SMTP delivery (upgrade from V8/V7)
 
@@ -19,7 +95,7 @@ Click a variable to insert it at the cursor in the subject or message. The sampl
 3. Configure the mail variables in the next section. Send a test from Admin → Mail server before enabling delivery.
 4. Historical unsent notifications from V7/V8 are marked **Held**. Review and individually release them from Admin → Email outbox if appropriate; no surprise bulk sends to old recipients.
 
-### Configure SMTP for automatic client emails
+### Legacy SMTP environment fallback before the first panel save
 
 Use a transactional SMTP provider that permits your use case, with a verified sending address/domain. In Vercel → Project → Settings → Environment Variables add the following to **Production** (use separate test credentials and a separate database in Preview):
 
@@ -35,9 +111,9 @@ Use a transactional SMTP provider that permits your use case, with a verified se
 | CRON_SECRET | Generate a strong random secret of at least 32 characters; keep private |
 | SMTP_ENABLED | false until the test succeeds, then change to true |
 
-Never use NEXT_PUBLIC_ for these credentials, put them in the portal, commit secrets to GitHub, or share them in chat. Redeploy after changing variables. SMTP connections use TLS with certificate verification and authenticated Nodemailer, only ports 465/587, not port 25. Set your provider's domain verification/DNS records (SPF, DKIM and DMARC policy as appropriate).
+Never use NEXT_PUBLIC_ for these credentials, commit secrets to GitHub, or share them in chat. Redeploy after changing variables. SMTP connections use TLS with certificate verification and authenticated Nodemailer, only ports 465/587, not port 25. Set your provider's domain verification/DNS records (SPF, DKIM and DMARC policy as appropriate).
 
-Sign in as Admin, open **Mail server**, verify the displayed nonsecret settings and click **Send test to my email**. The test is sent only to the administrator's own verified email, even while automatic delivery is paused. Check your inbox/spam. Then change SMTP_ENABLED to true in Vercel and redeploy. The same SMTP provider may separately be configured in **Supabase Auth → SMTP Settings** for password, signup confirmation and invitation emails. Those are independent of the AJ Portal transactional templates.
+Sign in as Admin, open **Mail server**, verify the displayed nonsecret settings and click **Send test to my email**. The test is sent only to the administrator's own verified email, even while automatic delivery is paused. Check your inbox/spam. Enable automatic delivery in the panel and save.
 
 New client welcome messages wait until email verification and invitation password setup (if applicable) are complete. Live/Demo creation, Live approval/rejection and KYC decision events use the existing editable templates. The database atomically claims messages, prevents concurrent double claims, and stores Sent (SMTP acceptance, not guaranteed inbox delivery), Failed, Queued, Held, Skipped, or Needs review. Known temporary failures retry with backoff up to five attempts; expired or ambiguous SMTP outcomes require manual review to avoid duplicate delivery. A disabled template or changed/ineligible recipient will not be sent.
 
@@ -68,7 +144,7 @@ There is one sign-in page and one portal URL for all roles. There is no Admin bu
 
 1. Sign in at https://supabase.com/dashboard and create a dedicated project for AJ Portal.
 2. Open **SQL Editor → New query**.
-3. Open the included file `supabase/migrations/0001_aj_portal.sql`. Copy its complete contents into the editor and click **Run** once. Next run `supabase/migrations/0002_separate_workspaces.sql`, then `supabase/migrations/0003_live_accounts.sql`, then `supabase/migrations/0004_admin_workspace_switch.sql`, then `supabase/migrations/0005_kyc_verification.sql`, then `supabase/migrations/0006_staff_permissions_and_settings.sql`, then `supabase/migrations/0007_smtp_delivery.sql`, then `supabase/migrations/0008_email_editor.sql`, each once in a new SQL query.
+3. Open the included file `supabase/migrations/0001_aj_portal.sql`. Copy its complete contents into the editor and click **Run** once. Next run `supabase/migrations/0002_separate_workspaces.sql`, then `supabase/migrations/0003_live_accounts.sql`, then `supabase/migrations/0004_admin_workspace_switch.sql`, then `supabase/migrations/0005_kyc_verification.sql`, then `supabase/migrations/0006_staff_permissions_and_settings.sql`, then `supabase/migrations/0007_smtp_delivery.sql`, then `supabase/migrations/0008_email_editor.sql`, then `supabase/migrations/0009_admin_smtp.sql`, then `supabase/migrations/0010_auth_mail.sql`, then `supabase/migrations/0011_message_templates.sql`, then `supabase/migrations/0012_template_library.sql`, then `supabase/migrations/0013_branded_emails.sql`, each once in a new SQL query.
 4. In the project's **Connect** dialog or **Settings → API Keys**, copy the Project URL and **publishable** key (or the legacy anon key). Do not use secret or service_role keys. Ordinary sign-in and portal operations use the publishable key; only the optional staff client invitation endpoint requires a separate server-only secret key (see section 9).
 5. Under Authentication, enable email/password sign-ups and email confirmation. Supabase Auth creates each ordinary client profile automatically through the included database trigger.
 
@@ -113,15 +189,7 @@ After Vercel gives you a deployment URL, open the Supabase project's Authenticat
 - Redirect URLs: add exactly https://YOUR-DEPLOYMENT/auth/callback
 - For local testing add http://localhost:3000/auth/callback and use http://localhost:3000 as needed. Do not allow arbitrary third-party redirect URLs.
 - The app includes a PKCE callback and email-token confirmation handler.
-- Recommended: In Authentication → Email templates → Confirm signup, use a confirmation link like:
-
-```html
-<a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email">
-  Confirm your AJ Portal account
-</a>
-```
-
-- For real customers, configure a custom SMTP email provider under Authentication before opening registration. Supabase's default SMTP service is restricted to authorized test addresses and has tight rate limits.
+- Account emails use the Admin SMTP connection and the /auth/access page.
 - Keep email confirmation enabled for any internet-facing portal. Do not disable authentication protection to work around email deliverability.
 
 ## 5. Create your administrator
@@ -170,25 +238,17 @@ In Admin → Back Office access, assign or edit permissions for a dedicated, act
 - Admin has all Back Office controls when switching into that workspace. Regular staff cannot change roles, templates or integrations.
 
 ### Enable client invitation delivery
-1. In Vercel → Project → Settings → Environment Variables add **SUPABASE_SECRET_KEY** with your project's server-only secret key (or legacy **SUPABASE_SERVICE_ROLE_KEY**). Do NOT use a NEXT_PUBLIC_ prefix. This credential is needed only for the authorized Auth invitation endpoint. Never commit it to GitHub or enter it into the portal.
-2. Configure custom SMTP in Supabase Auth for invitation delivery. In Supabase → Authentication → Email Templates → Invite user, set a link using the token hash so invitations work across different browsers:
-
-```html
-<a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=invite">
-  Accept your AJ Portal invitation
-</a>
-```
-
-Ensure Site URL is the correct deployed portal origin and redeploy Vercel after adding the secret.
+1. In Vercel → Project → Settings → Environment Variables add **SUPABASE_SECRET_KEY** with your project's server-only secret key (or legacy **SUPABASE_SERVICE_ROLE_KEY**). Do NOT use a NEXT_PUBLIC_ prefix. This credential supports server-side account links and delivery. Never commit it to GitHub or enter it into the portal.
+2. Enable automatic delivery in Admin → Mail server.
 3. Back Office → Client records → Create new client. Enter their name, email and country. If the staff member also has account creation permission, optionally create an initial Live or Demo account.
 4. The recipient opens the invitation and sets their own password. The invite-pending flag prevents ordinary client actions until setup completes. Later, use **Create account** on the client record to link more accounts.
 5. An Auth invitation may succeed even if optional initial account creation/audit recording fails; the portal reports that partial result without silently retrying the email. The staff member can create the account later.
 
 ## 10. Admin email templates and integration settings
 
-Admin can edit, enable or disable seven built-in transactional templates and additional custom templates (welcome, live/demo account created, live approved/rejected, KYC verified/rejected). Events generate **Queued** messages in the Admin Email outbox using placeholders `{{client_name}}`, `{{account_name}}`, `{{account_type}}`, `{{portal_name}}`. The outbox delivers automatically via the configured SMTP sender when SMTP_ENABLED=true; prior held messages require Admin release. Supabase Auth invitations and confirmation emails use the Auth SMTP configuration and Auth's separate templates.
+Admin can edit, enable or disable the built-in notification templates and additional custom templates (welcome, live/demo account created, live approved/rejected, KYC verified/rejected). Events generate **Queued** messages in the Admin Email outbox using placeholders `{{client_name}}`, `{{account_name}}`, `{{account_type}}`, `{{portal_name}}`. The outbox delivers automatically via the configured SMTP sender when automatic delivery is enabled; prior held messages require Admin release. Portal authentication messages use the same connection with dedicated email content.
 
-The Admin panel includes independently saved platform, payment and analytics configuration screens. They store only nonsecret configuration values in Supabase and do not activate trading, process payments or transmit analytics events. The separate Mail server page displays the configured Vercel SMTP connection, provides a test and processes the transactional outbox. Actual trading, payments and analytics connectors remain to be implemented.
+The Admin panel includes independently saved platform, payment and analytics configuration screens. They store only nonsecret configuration values in Supabase and do not activate trading, process payments or transmit analytics events. The separate Mail server page manages the shared SMTP connection, provides a test and processes the transactional outbox. Actual trading, payments and analytics connectors remain to be implemented.
 
 ## Local development
 
@@ -207,7 +267,7 @@ Open http://localhost:3000. Use a development Supabase project to avoid accident
 - Supabase manages authentication, session rotation and password storage. Session cookies are HTTP-only. Verified server identity and RLS enforce per-user access; role-restricted RPC operations check the acting user.
 - Database permission tests cover migration preservation, anonymous denial, user isolation, role escalation denial, role assignment/revocation, demo funding approvals, live inquiry status and balance restrictions, KYC Storage RLS, immutable submitted files, identity/address review, KYC-gated live approval, support, audit access and suspension.
 - Signals, prices and charts are demonstration examples. There are no real money transfers, actual trading, MT4/MT5 connection, commissions, automated KYC or real financial advice.
-- Password-reset email UI and live trading/payments remain future work. For production, configure and test SMTP delivery, abuse protection, monitoring, security review, backups, and applicable financial regulatory obligations.
+- Live trading and payment processing remain future work. For production, configure and test SMTP delivery, abuse protection, monitoring, security review, backups, and applicable financial regulatory obligations.
 - The current dashboard loads up to 5,000 rows per record list (and 100 recent signals); add server-side pagination before a larger production rollout.
 - User records from the earlier local SQLite demonstration are not transferred. Add a separate migration only if you have real existing records to move.
 - This package is ready to import and configure. It has not been deployed to your Vercel account or tested against your live Supabase project, because no project or account access has been supplied.
@@ -222,7 +282,7 @@ Official documentation:
 - https://supabase.com/docs/guides/storage/buckets/creating-buckets
 - https://vercel.com/docs/functions/limitations
 
-- https://supabase.com/docs/reference/javascript/auth-admin-inviteuserbyemail
+- https://supabase.com/docs/reference/javascript/auth-admin-generatelink
 - https://supabase.com/docs/guides/auth/auth-smtp
 
 - https://vercel.com/kb/guide/sending-emails-from-an-application-on-vercel

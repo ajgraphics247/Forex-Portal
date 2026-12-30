@@ -5,7 +5,10 @@ alter table public.aj_email_templates
  add column is_html boolean not null default false,
  drop constraint aj_email_templates_body_check,
  add constraint aj_email_templates_body_check check(char_length(body) between 1 and 60000);
-update public.aj_email_templates set event_code=code;
+update public.aj_email_templates
+set event_code = code
+where event_code is null
+  and code in ('welcome','live_created','demo_created','live_approved','live_rejected','kyc_verified','kyc_rejected');
 alter table public.aj_email_templates alter column event_code set not null,
  add constraint aj_template_event check(event_code in ('welcome','live_created','demo_created','live_approved','live_rejected','kyc_verified','kyc_rejected'));
 alter table public.aj_email_outbox add column is_html boolean not null default false;

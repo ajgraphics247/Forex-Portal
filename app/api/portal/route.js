@@ -1,6 +1,11 @@
+import {draftTest,sendDraftTest} from '../../../lib/template-test.mjs';
+import {templateIssue} from '../../../lib/access-content.mjs';
+import {after} from 'next/server';
+import {reserveAuthMail,deliverAuthMail,mailOrigin} from '../../../lib/auth-mail.mjs';
 import {cleanEmail} from '../../../lib/email-html.mjs';
-import { supabaseServer, supabaseInviteAdmin, originFor, SetupError } from '../../../lib/supabase-server.mjs';
-import {smtpConfig,smtpPublicStatus,sendTestEmail,classifySmtpError} from '../../../lib/smtp.mjs';
+import { recoveryClient, supabaseServer, supabaseInviteAdmin, originFor, SetupError } from '../../../lib/supabase-server.mjs';
+import {adminSmtp,loadSmtp,saveSmtp,deliveryConfig} from '../../../lib/smtp-settings.mjs';
+import {sendTestEmail,classifySmtpError} from '../../../lib/smtp.mjs';
 import {scheduleMail,drainMailQueue} from '../../../lib/mail-worker.mjs';
 export const dynamic='force-dynamic';
 export const runtime='nodejs';
@@ -11,7 +16,7 @@ const emailOf=v=>text(v,254).toLowerCase();
 const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const validPassword=v=>typeof v==='string'&&v.length>=12&&v.length<=128;
 const workspaceRoles={client:'client','back-office':'back_office',admin:'admin'};
-const workspaceActions={client:new Set(['profile','account','request','ticket']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client']),admin:new Set(['profile','user-status','user-role','staff-permissions','save-email-template','save-integration','smtp-test','smtp-process','smtp-retry'])};
+const workspaceActions={client:new Set(['profile','account','request','ticket']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client']),admin:new Set(['profile','user-status','user-role','staff-permissions','save-email-template','template-test','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry'])};
 // Default to the role returned by the verified database profile; explicit legacy requests still enforce exact role.
 const capabilityForAction={'request-status':'funding_review','review-live-account':'account_review','review-kyc':'kyc_review','reply':'support_manage','signal':'signals_manage','delete-signal':'signals_manage','staff-create-account':'account_create','invite-client':'client_create'};
 const workspaceOf=request=>new URL(request.url).searchParams.get('workspace')||'auto';
@@ -109,8 +114,17 @@ export async function GET(request){
    query(s.from('aj_integrations').select('*').order('category')),
    query(s.from('aj_email_outbox').select('id,user_id,template_code,recipient,subject,body,is_html,status,created,attempts,next_attempt_at,last_attempt_at,sent_at,last_error').order('created',{ascending:false}).order('id',{ascending:false}).limit(100))
   ]);
-  return json({...result,admin:{users,audit,staffPermissions,templates,integrations,outbox,smtp:smtpPublicStatus(),invitesConfigured:Boolean(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)}});
+  return json({...result,admin:{users,audit,staffPermissions,templates,integrations,outbox,smtp:await adminSmtp(),invitesConfigured:Boolean(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)}});
  } catch(e){return fail(e)}
+}
+async function prepareAuthMail(request,email,kind){
+ const origin=mailOrigin(),c=await loadSmtp();
+ if(!origin||!c.ready||!c.enabled)return {failure:json({error:'Account email is unavailable. Contact the portal administrator.'},503)};
+ const service=supabaseInviteAdmin();
+ try{
+  if(!await reserveAuthMail(service,email,kind,request))return {failure:json({error:'Too many email requests. Please wait before trying again.'},429)};
+  return {service,origin,config:await deliveryConfig(c)};
+ }catch{return {failure:json({error:'Email service unavailable. Ask the administrator to check mail settings and migration 0010.'},503)}}
 }
 export async function POST(request){
  try{
@@ -121,7 +135,7 @@ export async function POST(request){
   const raw=await request.text();if(raw.length>262144)return json({error:'Request is too large.'},413);
   let data;try{data=JSON.parse(raw)}catch{return json({error:'Invalid JSON.'},400)}
   if(!data||typeof data!=='object'||Array.isArray(data))return json({error:'Invalid request.'},400);
-  if(raw.length>16384&&data.action!=='save-email-template')return json({error:'Request is too large.'},413);
+  if(raw.length>16384&&!['save-email-template','template-test'].includes(data.action))return json({error:'Request is too large.'},413);
   const requested=workspaceOf(request);
   if(!workspaceAllowed(requested))return json({error:'Invalid workspace.'},400);
   const action=text(data.action,80),s=await supabaseServer(request);
@@ -133,10 +147,50 @@ export async function POST(request){
    if(!['auto','client'].includes(requested))return json({error:'Staff accounts must be provisioned by the administrator.'},403);
    const name=text(data.name,80),country=text(data.country,80),email=emailOf(data.email),password=data.password;
    if(name.length<2||!country||!validEmail(email)||!validPassword(password)||data.confirmPassword!==password||data.agree!==true)return json({error:'Enter valid details, match both passwords (12–128 characters), and accept the portal notice.'},400);
-   const {data:registered,error}=await s.auth.signUp({email,password,options:{data:{name,country},emailRedirectTo:originFor(request)+'/auth/callback'}});
-   if(error)return json({error:error.code==='over_email_send_rate_limit'?'Too many email requests. Please try again later.':'Registration could not be completed. Check your email and password or contact support.'},error.status===429?429:400);
-   if(registered.session&&registered.user?.id)scheduleMail(registered.user.id);
-   return json({ok:true,needsConfirmation:!registered.session},201);
+   const mail=await prepareAuthMail(request,email,'signup');
+   if(mail.failure)return mail.failure;
+   const {data:generated,error}=await mail.service.auth.admin.generateLink({type:'signup',email,password,options:{data:{name,country}}});
+   if(error)return json({error:'Could not register. If already registered, sign in or request a password reset.'},400);
+   try{await deliverAuthMail(mail.config,mail.origin,'signup',generated,undefined,mail.service)}
+   catch{return json({error:'Verification email could not be delivered. Retry registration in a minute or contact support.'},502)}
+   return json({ok:true,needsConfirmation:true},201);
+  }
+  if(action==='forgot-password'){
+   const email=emailOf(data.email);
+   if(!validEmail(email))return json({error:'Enter a valid email address.'},400);
+   const mail=await prepareAuthMail(request,email,'recovery');
+   if(mail.failure)return mail.failure;
+   // The response and timing do not depend on whether the address exists.
+   after(async()=>{
+    try{
+     const {data:generated,error}=await mail.service.auth.admin.generateLink({type:'recovery',email});
+     if(!error&&generated?.user?.email_confirmed_at)await deliverAuthMail(mail.config,mail.origin,'recovery',generated,undefined,mail.service);
+     else if(error&&error.status>=500)console.error('Recovery link generation failed.');
+    }catch{console.error('Recovery email delivery failed. Check Admin mail settings.')}
+   });
+   return json({ok:true,message:'If the address belongs to a verified account, a reset link will arrive shortly.'});
+  }
+  if(action==='use-email-link'){
+   const {token,kind,password,confirmPassword}=data;
+   if(!['signup','invite','recovery'].includes(kind)||typeof token!=='string'||!/^[a-zA-Z0-9_-]{20,512}$/.test(token))return json({error:'Invalid email link.'},400);
+   const reset=kind==='recovery';
+   if(reset&&(!validPassword(password)||password!==confirmPassword))return json({error:'Enter matching passwords of 12–128 characters.'},400);
+   const client=reset?recoveryClient():s;
+   const {data:verified,error}=await client.auth.verifyOtp({token_hash:token,type:kind});
+   if(error||!verified?.session||!verified.user?.id)return json({error:'This link has expired or was already used. Request a new link.'},400);
+   if(reset){
+    try{
+     const {error:updateError}=await client.auth.updateUser({password});
+     if(updateError)return json({error:'Password change failed. Request a new link and choose a different password.'},400);
+     after(async()=>{
+      try{
+       const c=await loadSmtp(),origin=mailOrigin();
+       if(c.ready&&c.enabled&&origin)await deliverAuthMail(await deliveryConfig(c),origin,'changed',verified,undefined,supabaseInviteAdmin());
+      }catch{console.error('Password change notification failed.')}
+     });
+    }finally{await client.auth.signOut({scope:'local'}).catch(()=>{})}
+   }else if(kind==='signup')scheduleMail(verified.user.id);
+   return json({ok:true});
   }
   if(action==='login'){
    const email=emailOf(data.email),password=data.password;
@@ -174,17 +228,34 @@ export async function POST(request){
   if(workspace==='back-office'&&capabilityForAction[action]&&!permissions.includes(capabilityForAction[action]))return json({error:'This Back Office permission is not assigned.'},403);
   if(!workspaceActions[workspace].has(action))return json({error:'This operation is not permitted in this workspace.'},403);
   // These operations are Admin-only, with SQL-level authorization for retry and test.
+  if(action==='smtp-save'){
+   const issue=await saveSmtp(data,profile.id);
+   if(issue)return json({error:issue},400);
+   return json({ok:true,message:'Mail server settings saved.'});
+  }
+  if(action==='template-test'){
+   let draft;
+   try{draft=draftTest(data)}catch(e){return json({error:e.message},400)}
+   const config=await loadSmtp();
+   if(!config.ready)return json({error:'Configure the Admin mail server first.'},400);
+   const {error}=await s.rpc('aj_reserve_template_test');
+   if(error)return json({error:error.code==='P0001'?error.message:'Apply migration 0012 before sending draft tests.'},error.code==='P0001'?429:503);
+   try{
+    await sendDraftTest(await deliveryConfig(config),draft);
+    return json({ok:true,message:'SMTP accepted the test email. Check your inbox and spam folder.'});
+   }catch(e){return json({error:classifySmtpError(e).error},502)}
+  }
   if(action==='smtp-test'){
-   const config=smtpConfig();
+   const config=await loadSmtp();
    if(!config.ready)return json({error:'Complete the server-side SMTP configuration first.'},400);
    const {data:recipient,error:reserveError}=await s.rpc('aj_reserve_smtp_test');
    if(reserveError)return json({error:reserveError.code==='P0001'?reserveError.message:'Could not reserve test email. Apply migration 0007.'},400);
-   try{await sendTestEmail(config,recipient);return json({ok:true,message:'SMTP accepted the test email. Check your verified Admin inbox.'});}
+   try{await sendTestEmail(await deliveryConfig(config),recipient);return json({ok:true,message:'SMTP accepted the test email. Check your verified Admin inbox.'});}
    catch(e){return json({error:classifySmtpError(e).error},502);}
   }
   if(action==='smtp-process'){
-   const config=smtpConfig();
-   if(!config.ready||!config.enabled)return json({error:'Configure SMTP and enable SMTP_ENABLED in Vercel first.'},400);
+   const config=await loadSmtp();
+   if(!config.ready||!config.enabled)return json({error:'Save a connection and enable automatic delivery in Mail server first.'},400);
    const counts=await drainMailQueue({limit:5});
    return json({ok:true,message:`Queue processed: ${counts.sent} accepted, ${counts.retry} retry scheduled, ${counts.failed} failed, ${counts.uncertain} needs review.`});
   }
@@ -195,10 +266,12 @@ export async function POST(request){
    scheduleMail();
    return json({ok:true,message:'Message queued for delivery when eligible.'});
   }
-  if(action==='save-integration'&&data.category==='mail')return json({error:'SMTP connection settings are managed in Vercel environment variables.'},400);
+  if(action==='save-integration'&&data.category==='mail')return json({error:'Use the Mail server form for SMTP settings.'},400);
   if(action==='save-email-template'){
    if(typeof data.body!=='string'||data.body.length>60000)return json({error:'Use up to 60,000 characters.'},400);
    const body=cleanEmail(data.body);
+   const issue=templateIssue(String(data.event_code||data.code||''),String(data.subject||''),body);
+   if(issue)return json({error:issue},400);
    if(!body.replace(/<[^>]*>|&nbsp;/gi,'').trim()&&!body.includes('<img '))return json({error:'Enter an email message.'},400);
    const {error}=await s.rpc('aj_save_template',{p:{...data,body}});
    if(error)return json({error:error.code==='P0001'?error.message:'Could not save template. Check migration 0008.'},400);
@@ -209,15 +282,19 @@ export async function POST(request){
    const name=text(data.name,80),country=text(data.country,80),email=emailOf(data.email),type=data.initialAccount||'none',label=text(data.label,60)||(type==='live'?'Live USD account':'Demo USD account');
    if(name.length<2||!country||!validEmail(email)||!['none','demo','live'].includes(type))return json({error:'Enter valid client details.'},400);
    if(type!=='none'&&!permissions.includes('account_create'))return json({error:'Account creation permission is required for an initial account.'},403);
-   const existing=await query(s.from('aj_profiles').select('id').eq('email',email).limit(1));
-   if(existing.length)return json({error:'A client already uses this email. Link accounts from their existing client record.'},409);
-   const service=supabaseInviteAdmin();
-   const {data:invited,error:inviteError}=await service.auth.admin.inviteUserByEmail(email,{data:{name,country},redirectTo:originFor(request)+'/auth/callback'});
-   if(inviteError||!invited?.user?.id)return json({error:'Invitation could not be created. Verify the email is new and Supabase Auth SMTP is configured.'},400);
+   const existing=await query(s.from('aj_profiles').select('id,invite_pending').eq('email',email).limit(1));
+   if(existing.length&&!existing[0].invite_pending)return json({error:'A client already uses this email. Link accounts from their existing client record.'},409);
+   const mail=await prepareAuthMail(request,email,'invite');
+   if(mail.failure)return mail.failure;
+   const {data:invited,error:inviteError}=await mail.service.auth.admin.generateLink({type:'invite',email,options:{data:{name,country}}});
+   if(inviteError||!invited?.user?.id)return json({error:'Invitation could not be created. Check whether the client has already confirmed their email.'},400);
+   try{await deliverAuthMail(mail.config,mail.origin,'invite',invited,undefined,mail.service)}
+   catch{return json({error:'Client created but invitation delivery was not confirmed. Retry with the same email after one minute. No trading account was added.'},502)}
    const id=invited.user.id, warnings=[];
    const {error:auditError}=await s.rpc('aj_portal_action',{p_action:'staff-record-invite',p_payload:{id}});
    if(auditError)warnings.push('Invitation created, but recording the invitation audit failed.');
-   if(type!=='none'){
+   if(existing.length&&type!=='none')warnings.push('Invitation resent. Add any required account from the existing client record.');
+   if(!existing.length&&type!=='none'){
     const {error:accountError}=await s.rpc('aj_portal_action',{p_action:'staff-create-account',p_payload:{id,account_type:type,label}});
     if(accountError)warnings.push('Invitation created, but the initial account was not created. Add the account later.');
    }
@@ -231,9 +308,9 @@ export async function POST(request){
   if(action==='review-live-account'||action==='review-kyc'||(action==='request'&&payload.account_type==='live'))await query(s.from('aj_kyc_documents').select('id').limit(0));
   const {error}=await s.rpc('aj_portal_action',{p_action:action,p_payload:payload});
   if(error){if(error.code==='P0001')return json({error:error.message},400);throw error;}
-  if(action==='account')scheduleMail(profile.id);
-  else if(action==='staff-create-account')scheduleMail(payload.id);
-  else if(['review-live-account','review-kyc'].includes(action))scheduleMail();
+  if(['account','ticket','request','profile'].includes(action))scheduleMail(profile.id);
+  else if(['staff-create-account','user-status'].includes(action))scheduleMail(payload.id);
+  else if(['review-live-account','review-kyc','reply','request-status'].includes(action))scheduleMail();
   return json({ok:true});
  }catch(e){return fail(e)}
 }
