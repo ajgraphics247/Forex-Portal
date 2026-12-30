@@ -16,9 +16,9 @@ const emailOf=v=>text(v,254).toLowerCase();
 const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const validPassword=v=>typeof v==='string'&&v.length>=12&&v.length<=128;
 const workspaceRoles={client:'client','back-office':'back_office',admin:'admin'};
-const workspaceActions={client:new Set(['profile','account','request','ticket','notifications-read']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client']),admin:new Set(['profile','admin-access','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','payment-methods','payment-method-add','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry'])};
+const workspaceActions={client:new Set(['profile','account','request','ticket','notifications-read']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client','verify-registration']),admin:new Set(['profile','admin-access','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','payment-methods','payment-method-add','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry'])};
 // Default to the role returned by the verified database profile; explicit legacy requests still enforce exact role.
-const capabilityForAction={'request-status':'funding_review','review-live-account':'account_review','review-kyc':'kyc_review','reply':'support_manage','signal':'signals_manage','delete-signal':'signals_manage','staff-create-account':'account_create','invite-client':'client_create'};
+const capabilityForAction={'request-status':'funding_review','review-live-account':'account_review','review-kyc':'kyc_review','reply':'support_manage','signal':'signals_manage','delete-signal':'signals_manage','staff-create-account':'account_create','invite-client':'client_create','verify-registration':'registration_review'};
 const workspaceOf=request=>new URL(request.url).searchParams.get('workspace')||'auto';
 const workspaceAllowed=workspace=>workspace==='auto'||Object.hasOwn(workspaceRoles,workspace);
 const resolvedWorkspace=(requested,role)=>{
@@ -54,7 +54,7 @@ async function verifiedUser(supabase){
  return data.user;
 }
 async function query(q){const {data,error}=await q;if(error)throw error;return data}
-async function getProfile(s,userId){return query(s.from('aj_profiles').select('id,email,name,country,role,status,created,invite_pending').eq('id',userId).maybeSingle())}
+async function getProfile(s,userId){return query(s.from('aj_profiles').select('id,email,name,country,role,status,created,invite_pending,registration_source,registration_status,email_verified,registration_verified_at').eq('id',userId).maybeSingle())}
 // Explicit new columns make stale schemas fail closed instead of treating live applications as demo.
 async function getPermissions(s){
  const perms=await query(s.rpc('aj_my_permissions'));
@@ -63,7 +63,7 @@ async function getPermissions(s){
 }
 const typedColumns={
  aj_accounts:'id,user_id,label,currency,balance,created,account_type,status,reason',
- aj_requests:'id,user_id,kind,amount,status,created,account_type,method_code,reason',
+ aj_requests:'id,user_id,kind,amount,status,created,account_type,method_code,reason,account_id,account_label',
  aj_tickets:'id,user_id,subject,message,reply,status,created,account_type',
  aj_kyc_documents:'id,user_id,kind,status,mime_type,size_bytes,reason,reviewed_at,created'
 };
@@ -105,14 +105,14 @@ export async function GET(request){
     listAll(()=>order(s,'aj_kyc_documents').eq('user_id',profile.id)),
     (async()=>{
      const {data,error}=await s.rpc('aj_my_client_updates');
-     if(error||!Array.isArray(data?.notifications)||!Number.isSafeInteger(data?.demoBalance)||!Number.isSafeInteger(data?.unreadCount))throw new SetupError('Apply Supabase migration 0022_client_notifications_and_demo_wallet.sql.');
+     if(error||!Array.isArray(data?.notifications)||!Number.isSafeInteger(data?.demoBalance)||!Number.isSafeInteger(data?.legacyFundingBalance)||!Number.isSafeInteger(data?.unreadCount))throw new SetupError('Apply Supabase migration 0023_account_funding.sql after 0022.');
      return data;
     })()
    ]);
-   return json({...result,accounts,requests,tickets,signals,kycDocuments,demoBalance:updates.demoBalance,notifications:updates.notifications,unreadCount:updates.unreadCount});
+   return json({...result,accounts,requests,tickets,signals,kycDocuments,demoBalance:updates.demoBalance,legacyFundingBalance:updates.legacyFundingBalance,notifications:updates.notifications,unreadCount:updates.unreadCount});
   }
   if(workspace==='back-office'){
-   const has=(...keys)=>keys.some(k=>permissions.includes(k)), clientReaders=['client_view','client_create','account_create','account_review','kyc_review','funding_review','support_manage'];
+   const has=(...keys)=>keys.some(k=>permissions.includes(k)), clientReaders=['client_view','client_create','account_create','account_review','kyc_review','funding_review','support_manage','registration_review'];
    const [profiles,accounts,requests,tickets,signals,kycDocuments,kycStatuses]=await Promise.all([
     has(...clientReaders)?listAll(()=>order(s,'aj_profiles')):[],
     has('client_view','account_create','account_review')?listAll(()=>order(s,'aj_accounts')):[],
@@ -256,6 +256,11 @@ export async function POST(request){
    const needed=action==='save-integration'?[data.category]:adminSections[action];
    if(action==='admin-access'?!access.full:!needed?.some(k=>access.sections.includes(k)))return json({error:'Your Admin access does not include this section.'},403);
   }
+  if(action==='verify-registration'){
+   if(typeof data.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.id))return json({error:'Choose a registered client.'},400);
+   await query(s.rpc('aj_verify_registration',{p_target:data.id}));
+   return json({ok:true});
+  }
   if(action==='notifications-read'){
    const all=data.all===true;
    const id=typeof data.id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.id)?data.id:null;
@@ -336,6 +341,13 @@ export async function POST(request){
    return json({ok:true});
   }
   const payload={...data};delete payload.action;
+  if(action==='request'){
+   if(typeof payload.account_id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(payload.account_id))return json({error:'Select a trading account.'},400);
+   // Fail closed if the new account-linked funding migration has not been applied.
+   const {error}=await s.from('aj_requests').select('account_id,account_label').limit(0);
+   if(error)throw new SetupError('Apply Supabase migration 0023_account_funding.sql.');
+  }
+
   if(action==='invite-client'){
    const name=text(data.name,80),country=text(data.country,80),email=emailOf(data.email),type=data.initialAccount||'none',label=text(data.label,60)||(type==='live'?'Live USD account':'Demo USD account');
    if(name.length<2||!country||!validEmail(email)||!['none','demo','live'].includes(type))return json({error:'Enter valid client details.'},400);

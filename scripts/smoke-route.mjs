@@ -7,14 +7,14 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { once } from 'node:events';
 const uid='00000000-0000-4000-8000-000000000001';
 const user={id:uid,email:'test@example.invalid',aud:'authenticated',role:'authenticated',app_metadata:{provider:'email'},user_metadata:{name:'Test Client',country:'Pakistan'},created_at:'2026-12-30T00:00:00Z',email_confirmed_at:'2026-12-30T00:00:00Z'};
-const profile={id:uid,email:user.email,name:'Test Client',country:'Pakistan',role:'client',status:'active',created:user.created_at};
+const profile={id:uid,email:user.email,name:'Test Client',country:'Pakistan',role:'client',status:'active',registration_source:'self',registration_status:'Verified',email_verified:true,created:user.created_at};
 const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
 const jwt=b64({alg:'HS256',typ:'JWT'})+'.'+b64({sub:uid,exp:Math.floor(Date.now()/1000)+3600,aud:'authenticated',role:'authenticated'})+'.mock_signature';
-const accounts=[],documents=[],files=new Map();let switchMigration=true;
+const accounts=[],fundingRequests=[],documents=[],files=new Map();let switchMigration=true;
 const noticeId='00000000-0000-4000-8000-000000000083';
 let notificationRows=[{id:noticeId,event_type:'demo_deposit_approved',title:'Demo deposit approved',message:'Your virtual deposit has been approved.',read_at:null,created:'2026-12-30T00:00:00Z'}];
-const allPermissions=['client_view','client_create','account_create','account_review','kyc_review','funding_review','support_manage','signals_manage'];
-let staffPermissions=[...allPermissions],inviteCalls=0;
+const allPermissions=['client_view','client_create','account_create','account_review','kyc_review','funding_review','support_manage','signals_manage','registration_review'];
+let staffPermissions=[...allPermissions],inviteCalls=0,verifiedRegistration=null;
 const allSections=['user_management','staff_access','email_templates','email_outbox','platform','mail_server','payments','analytics','audit_log'];
 let adminAccess={full:true,sections:allSections},adminGrant=null;
 const invitedId='00000000-0000-4000-8000-000000000020';
@@ -60,10 +60,11 @@ const mock=createServer(async(req,r)=>{
   if(u.pathname==='/rest/v1/rpc/aj_my_admin_sections')return res(r,adminAccess);
   if(u.pathname==='/rest/v1/aj_admin_limits')return res(r,[]);
   if(u.pathname==='/rest/v1/rpc/aj_set_admin_access'){adminGrant=body;return res(r,null);}
-  if(u.pathname==='/rest/v1/rpc/aj_my_client_updates')return res(r,{demoBalance:5000000+accounts.filter(a=>a.user_id===uid&&a.account_type==='demo').reduce((sum,a)=>sum+a.balance,0),unreadCount:notificationRows.filter(n=>!n.read_at).length,notifications:notificationRows});
+  if(u.pathname==='/rest/v1/rpc/aj_my_client_updates')return res(r,{legacyFundingBalance:5000000,demoBalance:5000000+accounts.filter(a=>a.user_id===uid&&a.account_type==='demo').reduce((sum,a)=>sum+a.balance,0),unreadCount:notificationRows.filter(n=>!n.read_at).length,notifications:notificationRows});
   if(u.pathname==='/rest/v1/rpc/aj_mark_notifications_read'){notificationRows=notificationRows.map(n=>body.p_all||n.id===body.p_id?{...n,read_at:new Date().toISOString()}:n);return res(r,null);}
   if(u.pathname==='/rest/v1/rpc/aj_my_permissions')return res(r,profile.role==='admin'?allPermissions:profile.role==='back_office'?staffPermissions:[]);
   if(u.pathname==='/rest/v1/rpc/aj_client_kyc_statuses')return res(r,[{user_id:uid,status:'Pending'}]);
+  if(u.pathname==='/rest/v1/rpc/aj_verify_registration'){verifiedRegistration=body.p_target;return res(r,null);}
   if(u.pathname==='/rest/v1/rpc/aj_complete_invite'){profile.invite_pending=false;return res(r,null);}
   if(u.pathname==='/rest/v1/aj_staff_permissions')return res(r,[]);
   if(u.pathname==='/rest/v1/aj_payment_methods')return res(r,[]);
@@ -89,8 +90,15 @@ const mock=createServer(async(req,r)=>{
   }
   if(u.pathname==='/rest/v1/aj_profiles')return res(r,u.searchParams.get('email')&&u.searchParams.get('email')!=='eq.'+profile.email?[]:[profile]);
   if(u.pathname==='/rest/v1/aj_accounts')return res(r,accounts);
-  if(['/rest/v1/aj_requests','/rest/v1/aj_tickets','/rest/v1/aj_signals','/rest/v1/aj_audit_log'].includes(u.pathname))return res(r,[]);
-  if(u.pathname==='/rest/v1/rpc/aj_portal_action'){if(body.p_action==='review-kyc'){const d=documents.find(x=>x.id===body.p_payload.id);if(d){d.status=body.p_payload.status;d.reason=body.p_payload.reason||''}}if(['account','staff-create-account'].includes(body.p_action))accounts.push({id:'mock-account',user_id:body.p_action==='staff-create-account'?body.p_payload.id:uid,label:body.p_payload.label,account_type:body.p_payload.account_type||'demo',status:body.p_payload.account_type==='live'?'Pending':'Ready',balance:body.p_payload.account_type==='live'?0:1000000,currency:'USD',created:user.created_at});return res(r,null);}
+  if(u.pathname==='/rest/v1/aj_requests')return res(r,u.searchParams.get('limit')==='0'?[]:fundingRequests);
+  if(['/rest/v1/aj_tickets','/rest/v1/aj_signals','/rest/v1/aj_audit_log'].includes(u.pathname))return res(r,[]);
+  if(u.pathname==='/rest/v1/rpc/aj_portal_action'){
+   if(body.p_action==='request'){
+    const v=body.p_payload,a=accounts.find(a=>a.id===v.account_id&&a.user_id===uid&&a.account_type===v.account_type);
+    if(!a)return res(r,{code:'P0001',message:'Select an eligible trading account in your current account mode.'},400);
+    fundingRequests.push({id:crypto.randomUUID(),user_id:uid,kind:v.kind,amount:Number(v.amount)*100,account_type:v.account_type,account_id:a.id,account_label:a.label,method_code:v.method_code,status:'Pending',created:user.created_at});return res(r,null);
+   }
+if(body.p_action==='review-kyc'){const d=documents.find(x=>x.id===body.p_payload.id);if(d){d.status=body.p_payload.status;d.reason=body.p_payload.reason||''}}if(['account','staff-create-account'].includes(body.p_action))accounts.push({id:crypto.randomUUID(),user_id:body.p_action==='staff-create-account'?body.p_payload.id:uid,label:body.p_payload.label,account_type:body.p_payload.account_type||'demo',status:body.p_payload.account_type==='live'?'Pending':'Ready',balance:body.p_payload.account_type==='live'?0:1000000,currency:'USD',created:user.created_at});return res(r,null);}
  }
  res(r,{msg:'Unhandled mock endpoint'},404);
  }catch(e){res(r,{msg:e.message},500)}
@@ -153,6 +161,11 @@ try{
  assert.equal((await call('POST',{action:'notifications-read',id:noticeId},'auto')).status,200);
  assert.equal((await call('GET',undefined,'auto')).data.unreadCount,0);
 
+ profile.registration_status='Pending';
+ assert.equal((await upload()).status,403);
+ assert.equal((await call('GET',undefined,'auto')).data.profile.registration_status,'Pending');
+ assert.equal((await call('POST',{action:'verify-registration',id:uid},'auto')).status,403);
+ profile.registration_status='Verified';
  assert.equal((await upload('not a pdf')).status,415);
  assert.equal((await upload('%PDF-1.4','application/pdf','false')).status,400);
  const submitted=await upload();assert.equal(submitted.status,201,await submitted.text());
@@ -161,6 +174,14 @@ try{
  assert.equal((await call('POST',{action:'review-kyc',id:docId,status:'Approved'},'auto')).status,403);
  const created=await call('POST',{action:'account',label:'Practice'});assert.equal(created.status,200,JSON.stringify(created.data));
  const detail=await call('GET');assert.equal(detail.data.accounts[0].balance,1000000);assert.equal(detail.data.demoBalance,6000000);
+ assert.equal(detail.data.legacyFundingBalance,5000000);
+ const funding={action:'request',kind:'Deposit',account_type:'demo',method_code:'bank',amount:'100'};
+ assert.equal((await call('POST',funding)).status,400);
+ assert.equal((await call('POST',{...funding,account_id:'00000000-0000-4000-8000-000000000099'})).status,400);
+ assert.equal((await call('POST',{...funding,account_id:detail.data.accounts[0].id})).status,200);
+ const submittedFunding=(await call('GET')).data.requests[0];
+ assert.equal(submittedFunding.account_id,detail.data.accounts[0].id);assert.equal(submittedFunding.account_label,'Practice');assert.equal(submittedFunding.status,'Pending');
+
  const createdLive=await call('POST',{action:'account',label:'Live application',account_type:'live'});assert.equal(createdLive.status,200);
  const both=await call('GET');assert.equal(both.data.accounts.length,2);assert.equal(both.data.accounts.find(a=>a.account_type==='live').balance,0);
  assert.equal((await call('POST',{action:'review-live-account',status:'Reviewed'})).status,403);
@@ -184,7 +205,12 @@ try{
  assert.equal((await call('POST',{action:'user-role'},'back-office')).status,403);
  assert.equal((await call('POST',{action:'signal'},'back-office')).status,200);
  assert.equal((await call('POST',{action:'review-live-account',status:'Reviewed'},'back-office')).status,200);
+ staffPermissions=['registration_review'];
+ const registrations=await call('GET',undefined,'auto');assert.equal(registrations.status,200);assert.equal(registrations.data.backOffice.kycDocuments.length,0);
+ assert.equal((await call('POST',{action:'verify-registration',id:'invalid'},'auto')).status,400);
+ assert.equal((await call('POST',{action:'verify-registration',id:invitedId},'auto')).status,200);assert.equal(verifiedRegistration,invitedId);
  staffPermissions=['client_view'];
+ assert.equal((await call('POST',{action:'verify-registration',id:invitedId},'auto')).status,403);
  const preview=await call('GET',undefined,'auto');assert.equal(preview.status,200);assert.deepEqual(preview.data.permissions,['client_view']);assert.ok(preview.data.backOffice.accounts.length);assert.equal(preview.data.backOffice.kycDocuments.length,0);assert.equal((await fetch(base+'/api/kyc?document='+docId+'&workspace=back-office',{headers:authHeaders()})).status,403);
  assert.equal((await fetch(base+'/api/kyc?document='+docId,{headers:authHeaders()})).status,200);
  assert.equal((await call('POST',{action:'review-kyc',id:docId,status:'Approved'},'auto')).status,403);

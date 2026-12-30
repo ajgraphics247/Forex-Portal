@@ -23,7 +23,7 @@ async function identity(request){
  const s=await supabaseServer(request);
  const {data,error:authError}=await s.auth.getUser();
  if(authError||!data?.user)return {s,profile:null};
- const {data:profile,error:profileError}=await s.from('aj_profiles').select('id,role,status,invite_pending').eq('id',data.user.id).maybeSingle();
+ const {data:profile,error:profileError}=await s.from('aj_profiles').select('id,role,status,invite_pending,registration_status').eq('id',data.user.id).maybeSingle();
  if(profileError)throw profileError;
  return {s,profile:profile?.status==='active'&&!profile.invite_pending?profile:null};
 }
@@ -54,6 +54,7 @@ export async function POST(request){
   if(!sameOrigin(request))return error('Invalid request origin.',403);
   const {s,profile}=await identity(request);
   if(!profile)return error('Sign in with an active client account.',401);
+  if(profile.role==='client'&&profile.registration_status!=='Verified')return error('Account verification is required before you can upload KYC documents.',403);
   let form;try{form=await boundedForm(request)}catch(e){return error(e.message==='oversize'?'File must be at most 3 MB.':'Invalid document upload.',e.message==='oversize'?413:400)}
   if(form.getAll('file').length!==1||form.getAll('kind').length!==1)return error('Upload one document at a time.');
   const file=form.get('file'),kind=form.get('kind');
