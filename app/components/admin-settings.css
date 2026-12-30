@@ -170,12 +170,7 @@
 .variable-content button:focus-visible {outline:2px solid #2463eb;outline-offset:2px}
 body:has(.variable-picker[open]) {overflow:hidden}
 .mail-list.settings-list{grid-template-columns:minmax(0,1fr)}
-.mail-sections{overflow:auto;scrollbar-width:thin;padding:2px}
-/* In the two-column layout the editor determines the row height. */
-@media(min-width:1041px){
-  .mail-list.settings-list{align-self:stretch;display:flex;flex-direction:column;min-height:320px}
-  .mail-list .mail-sections{flex:1 1 0px;min-height:0;height:0}
-}
+.mail-sections{max-height:75vh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:2px}
 .mail-search{background:white;color:#587295;border:1px solid #d4e0f1;border-radius:8px;display:flex;align-items:center;padding:0 10px;gap:8px;min-width:0}
 .mail-search:focus-within{border-color:#195ee8;box-shadow:0 0 0 2px #195ee819}
 .mail-search input{flex:1;min-width:0;background:none;border:none;outline:none;color:#14294d;font:inherit;font-size:13px;padding:12px 0}
@@ -197,7 +192,7 @@ body:has(.variable-picker[open]) {overflow:hidden}
 .mail-sections button b{flex:0 1 auto;min-width:0}
 .settings-form .draft-send{font-size:13px;padding:9px 12px;margin-left:auto;color:#195ee8}
 .draft-test{width:min(460px,93vw)}
-@media(max-width:1040px){.mail-sections{max-height:50vh}.settings-form .draft-send{margin-left:0}}
+@media(max-width:1040px){.mail-sections{max-height:32vh}.settings-form .draft-send{margin-left:0}}
 .design-control {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
 .design-control .btn {font-size:13px;padding:9px 12px;color:#195ee8}
 .design-control small {font-size:12px;color:#526987}
@@ -205,14 +200,9 @@ body:has(.variable-picker[open]) {overflow:hidden}
 .mail-preview-frame {height:520px}
 .mail-editor-column{min-width:0}
 .mail-list .category-add{justify-content:center;border:1px solid #cbdafa;color:#1753c4;background:white;font-size:13px;font-weight:600;margin:-3px 0 4px;padding:9px}
-.mail-list .category-tools{display:flex;gap:4px;padding:0 3px 3px}
-.category-tools button{justify-content:center;padding:6px!important;font-size:12px;color:#195ad1;gap:4px}
-.category-tools button:last-child{color:#ac3547}
-.category-tools button>svg{margin:0;flex-basis:14px}
 .category-current{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:#f5f8fe;border:1px solid #dfebfb;border-radius:9px;padding:10px 14px;color:#516987;font-size:13px;margin-bottom:16px}
 .category-current strong{color:#173f7a;margin-left:5px}
 .category-current .btn{padding:9px 12px;color:#1753c4;font-size:13px;background:white}
 .mail-category span,.category-info,.category-current span{overflow-wrap:anywhere}
 .category-info{font-size:14px;line-height:1.6;color:#425978}
 .category-draft{margin:0 0 16px}
-.settings-form .btn.category-danger{background:#b52741;color:white}

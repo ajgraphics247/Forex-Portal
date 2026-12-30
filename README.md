@@ -6,7 +6,7 @@ A white-and-blue Forex portal with independent Client, Back Office, and Admin wo
 
 On V10.5 or V10.5.2 with 0013 installed, back up the database and run only `supabase/migrations/0014_template_categories.sql` once in Supabase SQL Editor. Then deploy the updated project. Earlier databases require the missing numbered migrations in order.
 
-Open Admin → Email templates. Add category creates an empty category. Expand a category to edit its name or delete it. When deleting a category, choose a destination for its contents or leave them in Uncategorized. The confirmation count includes all its templates, even when search filters the list. Uncategorized is a reserved fallback and disappears when empty.
+In V10.6.2, open Admin → Email templates to search or expand a category in the compact sidebar. Add category creates an empty category. The portal no longer offers category editing or deletion. Existing names and assignments are preserved. No additional SQL is needed after 0014.
 
 Select any template and use Move template to change its category immediately. This leaves the subject, design, status, event and unsaved message edits alone. New templates have a Category selector separate from Send when. Categories organize the list only. They never change delivery or trigger mail. Changes are restricted to active admins and logged.
 

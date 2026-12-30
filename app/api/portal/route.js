@@ -236,6 +236,7 @@ export async function POST(request){
    return json({ok:true,message:'Mail server settings saved.'});
   }
   if(action==='template-category'){
+   if(!['create','move'].includes(data.operation))return json({error:'Unsupported category operation.'},400);
    const {error}=await s.rpc('aj_manage_template_category',{p:data});
    if(error)return json({error:error.code==='P0001'?error.message:'Unable to update categories. Check migration 0014.'},400);
    return json({ok:true});
