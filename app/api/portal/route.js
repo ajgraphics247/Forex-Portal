@@ -1,0 +1,98 @@
+import { supabaseServer, originFor, SetupError } from '../../../lib/supabase-server.mjs';
+export const dynamic='force-dynamic';
+export const runtime='nodejs';
+const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store, max-age=0'}});
+const text=(v,max)=>typeof v==='string'?v.trim().slice(0,max):'';
+const emailOf=v=>text(v,254).toLowerCase();
+const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+const validPassword=v=>typeof v==='string'&&v.length>=12&&v.length<=128;
+const actions=new Set(['profile','account','request','ticket','user-status','request-status','reply','signal','delete-signal']);
+const adminActions=new Set(['user-status','request-status','reply','signal','delete-signal']);
+function fail(e){if(e instanceof SetupError)return json({error:e.message,setupRequired:true},503);console.error('AJ Portal backend error:',e?.code||e?.name||'unknown');return json({error:'Portal data is temporarily unavailable. Check your Supabase project and run the included database migration.'},500)}
+async function verifiedUser(supabase){
+ const {data,error}=await supabase.auth.getUser();
+ if(error||!data?.user)return null;
+ return data.user;
+}
+async function query(q){const {data,error}=await q;if(error)throw error;return data}
+async function getProfile(s,userId){return query(s.from('aj_profiles').select('id,email,name,country,role,status,created').eq('id',userId).maybeSingle())}
+const order=(s,table)=>s.from(table).select('*').order('created',{ascending:false}).order('id',{ascending:false});
+async function listAll(queryFactory, maxRows=5000){
+ // Supabase's default row cap is 1,000; request bounded pages to avoid silently losing rows.
+ const out=[];const size=250;
+ for(let offset=0;offset<maxRows;offset+=size){
+  const rows=await query(queryFactory().range(offset,offset+size-1));
+  out.push(...rows);if(rows.length<size)return out;
+ }
+ const more=await query(queryFactory().range(maxRows,maxRows));
+ if(more.length)throw new Error('Workspace list exceeds the supported 5,000-row limit.');
+ return out;
+}
+export async function GET(request){
+ try {
+  const s=await supabaseServer(request), identity=await verifiedUser(s);
+  if(!identity)return json({identity:null,profile:null});
+  const profile=await getProfile(s,identity.id);
+  if(!profile)return json({error:'Your profile was not found. Ask the administrator to apply the AJ Portal database migration.'},409);
+  if(profile.status!=='active')return json({profile,suspended:true});
+  const [accounts,requests,tickets,signals]=await Promise.all([
+   listAll(()=>order(s,'aj_accounts').eq('user_id',profile.id)),
+   listAll(()=>order(s,'aj_requests').eq('user_id',profile.id)),
+   listAll(()=>order(s,'aj_tickets').eq('user_id',profile.id)),
+   query(order(s,'aj_signals').limit(100))
+  ]);
+  const result={identity:{email:profile.email,name:profile.name},profile,accounts,requests,tickets,signals};
+  if(profile.role==='admin'){
+   const [users,allAccounts,allRequests,allTickets]=await Promise.all([
+    listAll(()=>order(s,'aj_profiles')),listAll(()=>order(s,'aj_accounts')),
+    listAll(()=>order(s,'aj_requests')),listAll(()=>order(s,'aj_tickets'))
+   ]);
+   const map=new Map(users.map(u=>[u.id,u]));
+   const names=rows=>rows.map(r=>({...r,name:map.get(r.user_id)?.name||'Client',email:map.get(r.user_id)?.email||''}));
+   result.admin={users,accounts:names(allAccounts),requests:names(allRequests),tickets:names(allTickets)};
+  }
+  return json(result);
+ } catch(e){return fail(e)}
+}
+export async function POST(request){
+ try{
+  if(!request.headers.get('content-type')?.startsWith('application/json')||request.headers.get('sec-fetch-site')==='cross-site')return json({error:'Invalid request.'},403);
+  const origin=request.headers.get('origin');
+  if(origin&&origin!==originFor(request))return json({error:'Invalid request origin.'},403);
+  if(Number(request.headers.get('content-length')||0)>16384)return json({error:'Request is too large.'},413);
+  const raw=await request.text();if(raw.length>16384)return json({error:'Request is too large.'},413);
+  let data;try{data=JSON.parse(raw)}catch{return json({error:'Invalid JSON.'},400)}
+  if(!data||typeof data!=='object'||Array.isArray(data))return json({error:'Invalid request.'},400);
+  const action=text(data.action,80),s=await supabaseServer(request);
+  if(action==='logout'){
+   const {error}=await s.auth.signOut({scope:'local'});if(error&&error.code!=='session_not_found')return json({error:'Sign out failed. Please try again.'},400);
+   return json({ok:true});
+  }
+  if(action==='register'){
+   const name=text(data.name,80),country=text(data.country,80),email=emailOf(data.email),password=data.password;
+   if(name.length<2||!country||!validEmail(email)||!validPassword(password)||data.confirmPassword!==password||data.agree!==true)return json({error:'Enter valid details, match both passwords (12–128 characters), and accept the demo notice.'},400);
+   const {data:registered,error}=await s.auth.signUp({email,password,options:{data:{name,country},emailRedirectTo:originFor(request)+'/auth/callback'}});
+   if(error)return json({error:error.code==='over_email_send_rate_limit'?'Too many email requests. Please try again later.':'Registration could not be completed. Check your email and password or contact support.'},error.status===429?429:400);
+   return json({ok:true,needsConfirmation:!registered.session},201);
+  }
+  if(action==='login'){
+   const email=emailOf(data.email),password=data.password;
+   if(!validEmail(email)||typeof password!=='string'||!password.length||password.length>128)return json({error:'Enter your email and password.'},400);
+   const {data:logged,error}=await s.auth.signInWithPassword({email,password});
+   if(error)return json({error:error.code==='email_not_confirmed'?'Please confirm your email before signing in.':error.status===429?'Too many attempts. Try again later.':'Incorrect email or password, or account unavailable.'},error.status===429?429:401);
+   const profile=await getProfile(s,logged.user.id);
+   if(!profile||profile.status!=='active'){await s.auth.signOut({scope:'local'});return json({error:profile?'This account has been suspended.':'Your profile is missing; please contact the portal administrator.'},403)}
+   return json({ok:true});
+  }
+  const identity=await verifiedUser(s);
+  if(!identity)return json({error:'Please sign in first.'},401);
+  const profile=await getProfile(s,identity.id);
+  if(!profile||profile.status!=='active')return json({error:'Active client account required.'},403);
+  if(!actions.has(action))return json({error:'Unknown action.'},400);
+  if(adminActions.has(action)&&profile.role!=='admin')return json({error:'Administrator access required.'},403);
+  const payload={...data};delete payload.action;
+  const {error}=await s.rpc('aj_portal_action',{p_action:action,p_payload:payload});
+  if(error){if(error.code==='P0001')return json({error:error.message},400);throw error;}
+  return json({ok:true});
+ }catch(e){return fail(e)}
+}
