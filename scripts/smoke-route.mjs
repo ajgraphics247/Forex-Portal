@@ -8,6 +8,8 @@ import { once } from 'node:events';
 const uid='00000000-0000-4000-8000-000000000001';
 const user={id:uid,email:'test@example.invalid',aud:'authenticated',role:'authenticated',app_metadata:{provider:'email'},user_metadata:{name:'Test Client',country:'Pakistan'},created_at:'2026-12-30T00:00:00Z',email_confirmed_at:'2026-12-30T00:00:00Z'};
 const profile={id:uid,email:user.email,name:'Test Client',country:'Pakistan',role:'client',status:'active',registration_source:'self',registration_status:'Verified',email_verified:true,created:user.created_at};
+const ownDetails={user_id:uid,phone:'',city:'',state_region:'',postal_code:'',address_line:'',referral_code:'AJ-0123456789ABCDEF',referred_by_code:null,updated_at:user.created_at};
+let profileSave=null;
 const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
 const jwt=b64({alg:'HS256',typ:'JWT'})+'.'+b64({sub:uid,exp:Math.floor(Date.now()/1000)+3600,aud:'authenticated',role:'authenticated'})+'.mock_signature';
 const accounts=[],fundingRequests=[],documents=[],files=new Map();let switchMigration=true;
@@ -90,10 +92,12 @@ const mock=createServer(async(req,r)=>{
    return res(r,ds.map(d=>Object.fromEntries(Object.entries(d).filter(([k])=>cols.includes(k)||cols.includes('*')))));
   }
   if(u.pathname==='/rest/v1/aj_profiles')return res(r,u.searchParams.get('email')&&u.searchParams.get('email')!=='eq.'+profile.email?[]:[profile]);
+  if(u.pathname==='/rest/v1/aj_profile_details')return res(r,u.searchParams.get('limit')==='0'?[]:[ownDetails]);
   if(u.pathname==='/rest/v1/aj_accounts')return res(r,accounts);
   if(u.pathname==='/rest/v1/aj_requests')return res(r,u.searchParams.get('limit')==='0'?[]:fundingRequests);
   if(['/rest/v1/aj_tickets','/rest/v1/aj_signals','/rest/v1/aj_audit_log'].includes(u.pathname))return res(r,[]);
   if(u.pathname==='/rest/v1/rpc/aj_portal_action'){
+   if(body.p_action==='profile'){profileSave=body.p_payload;for(const key of ['name','country'])if(Object.hasOwn(profileSave,key))profile[key]=profileSave[key];for(const key of ['phone','city','state_region','postal_code','address_line','referred_by_code'])if(Object.hasOwn(profileSave,key))ownDetails[key]=profileSave[key];return res(r,null);}
    if(body.p_action==='request'){
     const v=body.p_payload,a=accounts.find(a=>a.id===v.account_id&&a.user_id===uid&&a.account_type===v.account_type);
     if(!a)return res(r,{code:'P0001',message:'Select an eligible trading account in your current account mode.'},400);
@@ -157,6 +161,12 @@ try{
  const login=await call('POST',{action:'login',email:user.email,password:'Fake-test-1234!'},'auto');
  assert.equal(login.status,200,JSON.stringify(login.data));assert.ok(login.headers.getSetCookie().some(c=>c.toLowerCase().includes('httponly')),'Session must use HttpOnly cookies');
  const signed=await call('GET',undefined,'auto');assert.equal(signed.status,200,JSON.stringify(signed.data));assert.equal(signed.data.profile.role,'client');assert.equal(signed.data.admin,undefined);
+ assert.equal(signed.data.profile.details.referral_code,ownDetails.referral_code);
+ const profileEdit={action:'profile',name:'Test Client',country:'Pakistan',phone:'+92 300 1234567',city:'Islamabad',state_region:'Capital',postal_code:'44000',address_line:'Fictional Test Street',role:'admin',status:'suspended',registration_status:'Verified',referral_code:'FORGED'};
+ assert.equal((await call('POST',{...profileEdit,postal_code:44000},'client')).status,400);
+ assert.equal((await call('POST',profileEdit,'client')).status,200);
+ assert.equal(profileSave.city,'Islamabad');assert.equal(profileSave.postal_code,'44000');assert.equal(profileSave.role,undefined);assert.equal(profileSave.status,undefined);assert.equal(profileSave.referral_code,undefined);
+ const savedProfile=(await call('GET',undefined,'client')).data.profile;assert.equal(savedProfile.details.city,'Islamabad');assert.equal(savedProfile.details.phone,'+92 300 1234567');assert.equal(savedProfile.role,'client');assert.equal(savedProfile.details.referral_code,ownDetails.referral_code);
  assert.equal(signed.data.notifications[0].id,noticeId);assert.equal(signed.data.unreadCount,1);assert.equal(signed.data.demoBalance,5000000);
  assert.equal((await call('POST',{action:'notifications-read',id:'invalid'},'auto')).status,400);
  assert.equal((await call('POST',{action:'notifications-read',id:noticeId},'auto')).status,200);
@@ -190,6 +200,12 @@ try{
  const createdLive=await call('POST',{action:'account',label:'Live application',account_type:'live'});assert.equal(createdLive.status,200);
  const both=await call('GET');assert.equal(both.data.accounts.length,2);assert.equal(both.data.accounts.find(a=>a.account_type==='live').balance,0);
  assert.equal((await call('POST',{action:'review-live-account',status:'Reviewed'})).status,403);
+ // A user whose role changed while the client UI was open must still submit to their own Client Portal.
+ profile.role='back_office';
+ assert.equal((await call('POST',{action:'account',label:'Legacy ambiguous auto request',account_type:'live'},'auto')).status,403);
+ assert.equal((await call('POST',{action:'account',label:'Client workspace after promotion',account_type:'live'},'client')).status,200);
+ const promoted=await call('GET',undefined,'client');assert.equal(promoted.data.workspace,'client');assert.equal(promoted.data.profile.role,'back_office');assert.ok(promoted.data.accounts.some(a=>a.label==='Client workspace after promotion'));
+ profile.role='client';
  const adminDenied=await call('POST',{action:'signal',symbol:'EUR/USD',direction:'Watch',note:'Demo'});assert.equal(adminDenied.status,403);
  assert.equal(signed.data.backOffice,undefined);
  assert.equal((await call('POST',{action:'user-role',role:'admin',workspace:'admin'},'auto')).status,403);

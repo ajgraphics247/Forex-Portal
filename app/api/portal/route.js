@@ -94,7 +94,9 @@ export async function GET(request){
   const permissions=await getPermissions(s);
   await verifyWorkspaceAccess(s,workspace,profile);
   if(workspace==='back-office'&&!permissions.length)return wrongWorkspace();
-  const result={identity:{email:profile.email,name:profile.name},profile,workspace,permissions};
+  const {data:details,error:detailsError}=await s.from('aj_profile_details').select('user_id,phone,city,state_region,postal_code,address_line,referral_code,referred_by_code,updated_at').eq('user_id',profile.id).maybeSingle();
+  if(detailsError||!details)throw new SetupError('Apply Supabase migration 0026_client_profile_details.sql after 0025.');
+  const result={identity:{email:profile.email,name:profile.name},profile:{...profile,details},workspace,permissions};
   result.paymentMethods=await query(s.from('aj_payment_methods').select('*').order('position'));
   if(workspace==='client'){
    const [accounts,requests,tickets,signals,kycDocuments,updates]=await Promise.all([
@@ -113,16 +115,18 @@ export async function GET(request){
   }
   if(workspace==='back-office'){
    const has=(...keys)=>keys.some(k=>permissions.includes(k)), clientReaders=['client_view','client_create','account_create','account_review','kyc_review','funding_review','support_manage','registration_review'];
-   const [profiles,accounts,requests,tickets,signals,kycDocuments,kycStatuses]=await Promise.all([
+   const [profiles,accounts,requests,tickets,signals,kycDocuments,kycStatuses,profileDetails]=await Promise.all([
     has(...clientReaders)?listAll(()=>order(s,'aj_profiles')):[],
     has('client_view','account_create','account_review')?listAll(()=>order(s,'aj_accounts')):[],
     has('client_view','funding_review')?listAll(()=>order(s,'aj_requests')):[],
     has('client_view','support_manage')?listAll(()=>order(s,'aj_tickets')):[],
     has('client_view','signals_manage')?query(order(s,'aj_signals').limit(100)):[],
     has('kyc_review')?listAll(()=>order(s,'aj_kyc_documents').neq('status','Uploading')):[],
-    has('client_view','account_review','kyc_review')?listAll(()=>s.rpc('aj_client_kyc_statuses').order('user_id')):[]
+    has('client_view','account_review','kyc_review')?listAll(()=>s.rpc('aj_client_kyc_statuses').order('user_id')):[],
+    has('client_view')?listAll(()=>s.from('aj_profile_details').select('user_id,phone,city,state_region,postal_code,address_line,referral_code,referred_by_code,updated_at').order('user_id')):[]
    ]);
-   const users=profiles.filter(u=>u.role==='client'),map=new Map(profiles.map(u=>[u.id,u]));
+   const detailsByUser=new Map(profileDetails.map(d=>[d.user_id,d]));
+   const users=profiles.filter(u=>u.role==='client').map(u=>detailsByUser.has(u.id)?{...u,details:detailsByUser.get(u.id)}:u),map=new Map(profiles.map(u=>[u.id,u]));
    const names=rows=>rows.map(r=>({...r,name:map.get(r.user_id)?.name||'Client',email:map.get(r.user_id)?.email||''}));
    return json({...result,signals,backOffice:{users,accounts:names(accounts),requests:names(requests),tickets:names(tickets),kycDocuments:names(kycDocuments),kycStatuses,invitesConfigured:Boolean(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)}});
   }
@@ -249,7 +253,7 @@ export async function POST(request){
   const permissions=await getPermissions(s);
   if(workspace==='back-office'&&!permissions.length)return wrongWorkspace();
   if(workspace==='back-office'&&capabilityForAction[action]&&!permissions.includes(capabilityForAction[action]))return json({error:'This Back Office permission is not assigned.'},403);
-  if(!workspaceActions[workspace].has(action))return json({error:'This operation is not permitted in this workspace.'},403);
+  if(!workspaceActions[workspace].has(action))return json({error:'This action is unavailable in the selected workspace. Refresh the portal or switch to the correct workspace.',wrongActionWorkspace:true},403);
   // These operations are Admin-only, with SQL-level authorization for retry and test.
   if(workspace==='admin'&&action!=='profile'){
    const access=await getAdminAccess(s);
@@ -351,6 +355,14 @@ export async function POST(request){
    return json({ok:true});
   }
   const payload={...data};delete payload.action;
+  if(action==='profile'){
+   const limits={name:80,country:80,phone:40,city:80,state_region:80,postal_code:20,address_line:160,referred_by_code:32};
+   for(const [key,max] of Object.entries(limits))if(Object.hasOwn(payload,key)&&(typeof payload[key]!=='string'||Array.from(payload[key].trim()).length>max))return json({error:'Check the '+key.replaceAll('_',' ')+' field.'},400);
+   if(typeof payload.name!=='string'||payload.name.trim().length<2||typeof payload.country!=='string'||!payload.country.trim())return json({error:'Name and country are required.'},400);
+   for(const key of Object.keys(payload))if(!Object.hasOwn(limits,key))delete payload[key];
+   const {error}=await s.from('aj_profile_details').select('user_id').limit(0);
+   if(error)throw new SetupError('Apply Supabase migration 0026_client_profile_details.sql.');
+  }
   if(action==='request'){
    if(typeof payload.account_id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(payload.account_id))return json({error:'Select a trading account.'},400);
    // Fail closed if the new account-linked funding migration has not been applied.
