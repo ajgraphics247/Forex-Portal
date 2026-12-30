@@ -23,3 +23,11 @@
  .notification-heading h3 { font-size: 14px; }
  .client-top-actions>.icon-btn[title="Support"] { display: none; }
 }
+
+.alerts{position:relative}
+.alerts-panel{position:absolute;right:0;top:46px;width:min(290px,78vw);background:white;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 36px #12294926;padding:12px;z-index:30}
+.alerts-panel p{color:var(--muted);margin:10px 0 0}
+.alerts-panel button{display:flex;justify-content:space-between;gap:12px;width:100%;background:none;border:0;border-radius:6px;padding:9px 6px;text-align:left;color:var(--ink);cursor:pointer}
+.alerts-panel button:hover,.alerts-panel button:focus-visible{background:#eef3ff}
+.alerts-panel button span::first-letter{text-transform:uppercase}
+.alerts-panel button span{display:block}
