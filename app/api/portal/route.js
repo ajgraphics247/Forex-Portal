@@ -133,7 +133,7 @@ export async function GET(request){
    const detailsByUser=new Map(profileDetails.map(d=>[d.user_id,d]));
    const users=profiles.filter(u=>u.role==='client').map(u=>detailsByUser.has(u.id)?{...u,details:detailsByUser.get(u.id)}:u),map=new Map(profiles.map(u=>[u.id,u]));
    const names=rows=>rows.map(r=>({...r,name:map.get(r.user_id)?.name||'Client',email:map.get(r.user_id)?.email||''}));
-   return json({...result,signals,backOffice:{users,accounts:names(accounts),requests:names(requests),tickets:names(tickets),kycDocuments:names(kycDocuments),kycStatuses,ibRequests,invitesConfigured:Boolean(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)}});
+   return json({...result,signals,backOffice:{users,people:profiles.map(u=>detailsByUser.has(u.id)?{...u,details:detailsByUser.get(u.id)}:u),accounts:names(accounts),requests:names(requests),tickets:names(tickets),kycDocuments:names(kycDocuments),kycStatuses,ibRequests,invitesConfigured:Boolean(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)}});
   }
   const access=await getAdminAccess(s);
   const adminLimits=await query(s.from('aj_admin_limits').select('user_id,sections,permissions').order('user_id'));
