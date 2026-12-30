@@ -7,7 +7,7 @@ const emailOf=v=>text(v,254).toLowerCase();
 const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const validPassword=v=>typeof v==='string'&&v.length>=12&&v.length<=128;
 const workspaceRoles={client:'client','back-office':'back_office',admin:'admin'};
-const workspaceActions={client:new Set(['profile','account','request','ticket']),'back-office':new Set(['profile','request-status','review-live-account','reply','signal','delete-signal']),admin:new Set(['profile','user-status','user-role'])};
+const workspaceActions={client:new Set(['profile','account','request','ticket']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal']),admin:new Set(['profile','user-status','user-role'])};
 // Default to the role returned by the verified database profile; explicit legacy requests still enforce exact role.
 const workspaceOf=request=>new URL(request.url).searchParams.get('workspace')||'auto';
 const workspaceAllowed=workspace=>workspace==='auto'||Object.hasOwn(workspaceRoles,workspace);
@@ -36,7 +36,8 @@ async function getProfile(s,userId){return query(s.from('aj_profiles').select('i
 const typedColumns={
  aj_accounts:'id,user_id,label,currency,balance,created,account_type,status',
  aj_requests:'id,user_id,kind,amount,status,created,account_type',
- aj_tickets:'id,user_id,subject,message,reply,status,created,account_type'
+ aj_tickets:'id,user_id,subject,message,reply,status,created,account_type',
+ aj_kyc_documents:'id,user_id,kind,status,mime_type,size_bytes,reason,reviewed_at,created'
 };
 const order=(s,table)=>s.from(table).select(typedColumns[table]||'*').order('created',{ascending:false}).order('id',{ascending:false});
 async function listAll(queryFactory, maxRows=5000){
@@ -64,23 +65,24 @@ export async function GET(request){
   await verifyWorkspaceAccess(s,workspace,profile);
   const result={identity:{email:profile.email,name:profile.name},profile,workspace};
   if(workspace==='client'){
-   const [accounts,requests,tickets,signals]=await Promise.all([
+   const [accounts,requests,tickets,signals,kycDocuments]=await Promise.all([
     listAll(()=>order(s,'aj_accounts').eq('user_id',profile.id)),
     listAll(()=>order(s,'aj_requests').eq('user_id',profile.id)),
     listAll(()=>order(s,'aj_tickets').eq('user_id',profile.id)),
-    query(order(s,'aj_signals').limit(100))
+    query(order(s,'aj_signals').limit(100)),
+    listAll(()=>order(s,'aj_kyc_documents').eq('user_id',profile.id))
    ]);
-   return json({...result,accounts,requests,tickets,signals});
+   return json({...result,accounts,requests,tickets,signals,kycDocuments});
   }
   if(workspace==='back-office'){
-   const [users,accounts,requests,tickets,signals]=await Promise.all([
+   const [users,accounts,requests,tickets,signals,kycDocuments]=await Promise.all([
     listAll(()=>order(s,'aj_profiles').eq('role','client')),listAll(()=>order(s,'aj_accounts')),
     listAll(()=>order(s,'aj_requests')),listAll(()=>order(s,'aj_tickets')),
-    query(order(s,'aj_signals').limit(100))
+    query(order(s,'aj_signals').limit(100)),listAll(()=>order(s,'aj_kyc_documents').neq('status','Uploading'))
    ]);
    const map=new Map(users.map(u=>[u.id,u]));
    const names=rows=>rows.map(r=>({...r,name:map.get(r.user_id)?.name||'Client',email:map.get(r.user_id)?.email||''}));
-   return json({...result,signals,backOffice:{users,accounts:names(accounts),requests:names(requests),tickets:names(tickets)}});
+   return json({...result,signals,backOffice:{users,accounts:names(accounts),requests:names(requests),tickets:names(tickets),kycDocuments:names(kycDocuments)}});
   }
   const [users,audit]=await Promise.all([
    listAll(()=>order(s,'aj_profiles')),query(order(s,'aj_audit_log').limit(250))
@@ -138,6 +140,7 @@ export async function POST(request){
    // The migration is transactional; verify its presence before any new-mode writes.
    await query(s.from('aj_accounts').select('account_type,status').limit(0));
   }
+  if(action==='review-live-account'||action==='review-kyc'||(action==='request'&&payload.account_type==='live'))await query(s.from('aj_kyc_documents').select('id').limit(0));
   const {error}=await s.rpc('aj_portal_action',{p_action:action,p_payload:payload});
   if(error){if(error.code==='P0001')return json({error:error.message},400);throw error;}
   return json({ok:true});

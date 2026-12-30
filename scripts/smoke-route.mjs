@@ -9,22 +9,44 @@ const user={id:uid,email:'test@example.invalid',aud:'authenticated',role:'authen
 const profile={id:uid,email:user.email,name:'Test Client',country:'Pakistan',role:'client',status:'active',created:user.created_at};
 const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
 const jwt=b64({alg:'HS256',typ:'JWT'})+'.'+b64({sub:uid,exp:Math.floor(Date.now()/1000)+3600,aud:'authenticated',role:'authenticated'})+'.mock_signature';
-const accounts=[];let switchMigration=true;
+const accounts=[],documents=[],files=new Map();let switchMigration=true;
+const bucket='aj-portal-kyc-private',docId='00000000-0000-4000-8000-000000000010';
 const res=(r,body,status=200)=>{r.writeHead(status,{'Content-Type':'application/json'});r.end(JSON.stringify(body))};
 const mock=createServer(async(req,r)=>{
  try{
- const u=new URL(req.url,'http://localhost');let raw='';for await(const chunk of req)raw+=chunk;const body=raw?JSON.parse(raw):{};
+ const u=new URL(req.url,'http://localhost');const chunks=[];for await(const chunk of req)chunks.push(chunk);const raw=Buffer.concat(chunks);const body=raw.length&&req.headers['content-type']?.includes('application/json')?JSON.parse(raw.toString()):{};
  if(u.pathname==='/auth/v1/token'||u.pathname==='/auth/v1/verify')return res(r,{access_token:jwt,refresh_token:'test-refresh-token',token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user});
  if(u.pathname==='/auth/v1/signup')return res(r,user,200);
  if(u.pathname==='/auth/v1/user')return req.headers.authorization==='Bearer '+jwt?res(r,user):res(r,{msg:'No user',code:'session_not_found'},401);
  if(u.pathname==='/auth/v1/logout')return res(r,{});
+ if(u.pathname.startsWith('/storage/v1/object/')){
+  if(req.headers.authorization!=='Bearer '+jwt)return res(r,{message:'Not authenticated'},403);
+  const path=u.pathname.replace('/storage/v1/object/','').replace(/^authenticated\//,'').replace(bucket+'/','');
+  if(req.method==='POST'){files.set(path,raw);return res(r,{Key:bucket+'/'+path,Id:docId});}
+  if(req.method==='GET'){if(!files.has(path))return res(r,{message:'Missing'},404);r.writeHead(200,{'Content-Type':'application/pdf'});r.end(files.get(path));return;}
+  if(req.method==='DELETE'){for(const prefix of body.prefixes||[])files.delete(prefix);return res(r,[])}
+ }
  if(u.pathname.startsWith('/rest/v1/')){
   if(req.headers.authorization!=='Bearer '+jwt)return res(r,{code:'42501',message:'Not authenticated'},403);
   if(u.pathname==='/rest/v1/rpc/aj_back_office_access')return switchMigration?res(r,profile.status==='active'&&['admin','back_office'].includes(profile.role)):res(r,{code:'PGRST202',message:'Missing function'},404);
+  if(u.pathname==='/rest/v1/rpc/aj_kyc_begin_upload'){
+   const path=uid+'/'+docId+'.pdf';documents.push({id:docId,user_id:uid,kind:body.p_kind,mime_type:body.p_mime_type,size_bytes:body.p_size,storage_path:path,status:'Uploading',reason:'',created:user.created_at});
+   return res(r,{id:docId,path});
+  }
+  if(u.pathname==='/rest/v1/rpc/aj_kyc_finalize'){documents.find(d=>d.id===body.p_id).status='Pending';return res(r,null);}
+  if(u.pathname==='/rest/v1/rpc/aj_kyc_cancel'){const i=documents.findIndex(d=>d.id===body.p_id);if(i>=0)documents.splice(i,1);return res(r,null);}
+  if(u.pathname==='/rest/v1/aj_kyc_documents'){
+   if(u.searchParams.get('limit')==='0')return res(r,[]);
+   let ds=documents.filter(d=>!u.searchParams.get('id')||u.searchParams.get('id')==='eq.'+d.id);
+   if(u.searchParams.get('status')==='neq.Uploading')ds=ds.filter(d=>d.status!=='Uploading');
+   if(u.searchParams.get('status')==='eq.Uploading')ds=ds.filter(d=>d.status==='Uploading');
+   const cols=(u.searchParams.get('select')||'').split(',');
+   return res(r,ds.map(d=>Object.fromEntries(Object.entries(d).filter(([k])=>cols.includes(k)||cols.includes('*')))));
+  }
   if(u.pathname==='/rest/v1/aj_profiles')return res(r,[profile]);
   if(u.pathname==='/rest/v1/aj_accounts')return res(r,accounts);
   if(['/rest/v1/aj_requests','/rest/v1/aj_tickets','/rest/v1/aj_signals','/rest/v1/aj_audit_log'].includes(u.pathname))return res(r,[]);
-  if(u.pathname==='/rest/v1/rpc/aj_portal_action'){if(body.p_action==='account')accounts.push({id:'mock-account',user_id:uid,label:body.p_payload.label,account_type:body.p_payload.account_type||'demo',status:body.p_payload.account_type==='live'?'Pending':'Ready',balance:body.p_payload.account_type==='live'?0:1000000,currency:'USD',created:user.created_at});return res(r,null);}
+  if(u.pathname==='/rest/v1/rpc/aj_portal_action'){if(body.p_action==='review-kyc'){const d=documents.find(x=>x.id===body.p_payload.id);if(d){d.status=body.p_payload.status;d.reason=body.p_payload.reason||''}}if(body.p_action==='account')accounts.push({id:'mock-account',user_id:uid,label:body.p_payload.label,account_type:body.p_payload.account_type||'demo',status:body.p_payload.account_type==='live'?'Pending':'Ready',balance:body.p_payload.account_type==='live'?0:1000000,currency:'USD',created:user.created_at});return res(r,null);}
  }
  res(r,{msg:'Unhandled mock endpoint'},404);
  }catch(e){res(r,{msg:e.message},500)}
@@ -38,6 +60,8 @@ let log='';next.stdout.on('data',b=>log+=b);next.stderr.on('data',b=>log+=b);
 let cookies=new Map();
 function capture(response){for(const c of response.headers.getSetCookie()){const pair=c.split(';')[0];const i=pair.indexOf('=');const k=pair.slice(0,i),v=pair.slice(i+1);if(v)cookies.set(k,v);else cookies.delete(k);}}
 async function call(method,body,workspace='client'){const r=await fetch(base+'/api/portal'+(workspace==='auto'?'':'?workspace='+workspace),{method,headers:{Origin:base,'Content-Type':'application/json',Cookie:[...cookies].map(([k,v])=>k+'='+v).join('; ')},body:body?JSON.stringify(body):undefined});capture(r);return {status:r.status,data:await r.json(),headers:r.headers}}
+const authHeaders=()=>({Origin:base,Cookie:[...cookies].map(([k,v])=>k+'='+v).join('; ')});
+const upload=(content='%PDF-1.4\nFake test only',type='application/pdf',consent='true')=>{const form=new FormData();form.append('kind','identity');form.append('consent',consent);form.append('file',new Blob([content],{type}),'test.pdf');return fetch(base+'/api/kyc',{method:'POST',headers:authHeaders(),body:form});};
 try{
  let ready=false;
  for(let i=0;i<30;i++){try{await fetch(base+'/');ready=true;break}catch{await sleep(500)}}
@@ -50,6 +74,8 @@ try{
   assert.equal((await call('GET',undefined,workspace)).data.profile,null);
   assert.equal((await call('POST',{action:'register'},workspace)).status,403);
  }
+ assert.equal((await upload()).status,401);
+ assert.equal((await fetch(base+'/api/kyc?document='+docId)).status,401);
  const anon=await call('GET',undefined,'auto');assert.equal(anon.status,200);assert.equal(anon.data.profile,null);
  const blocked=await call('POST',{action:'account',label:'No'});assert.equal(blocked.status,401);
  const registration=await call('POST',{action:'register',name:'Test Client',email:user.email,password:'Fake-test-1234!',confirmPassword:'Fake-test-1234!',country:'Pakistan',agree:true},'auto');
@@ -61,6 +87,12 @@ try{
  const login=await call('POST',{action:'login',email:user.email,password:'Fake-test-1234!'},'auto');
  assert.equal(login.status,200,JSON.stringify(login.data));assert.ok(login.headers.getSetCookie().some(c=>c.toLowerCase().includes('httponly')),'Session must use HttpOnly cookies');
  const signed=await call('GET',undefined,'auto');assert.equal(signed.status,200,JSON.stringify(signed.data));assert.equal(signed.data.profile.role,'client');assert.equal(signed.data.admin,undefined);
+ assert.equal((await upload('not a pdf')).status,415);
+ assert.equal((await upload('%PDF-1.4','application/pdf','false')).status,400);
+ const submitted=await upload();assert.equal(submitted.status,201,await submitted.text());
+ const kyc=(await call('GET',undefined,'auto')).data.kycDocuments;assert.equal(kyc.length,1);assert.equal(kyc[0].status,'Pending');assert.equal(kyc[0].storage_path,undefined);
+ const fetched=await fetch(base+'/api/kyc?document='+docId,{headers:authHeaders()});assert.equal(fetched.status,200);assert.ok(fetched.headers.get('content-disposition').startsWith('attachment;'));assert.ok(fetched.headers.get('cache-control').includes('no-store'));assert.ok((await fetched.text()).startsWith('%PDF-'));
+ assert.equal((await call('POST',{action:'review-kyc',id:docId,status:'Approved'},'auto')).status,403);
  const created=await call('POST',{action:'account',label:'Practice'});assert.equal(created.status,200,JSON.stringify(created.data));
  const detail=await call('GET');assert.equal(detail.data.accounts[0].balance,1000000);
  const createdLive=await call('POST',{action:'account',label:'Live application',account_type:'live'});assert.equal(createdLive.status,200);
@@ -77,7 +109,7 @@ try{
  await call('POST',{action:'logout'},'auto');
  profile.role='back_office';
  const staffLogin=await call('POST',{action:'login',email:user.email,password:'Fake-test-1234!'},'auto');assert.equal(staffLogin.status,200);
- const staffAuto=await call('GET',undefined,'auto');assert.equal(staffAuto.data.profile.role,'back_office');assert.ok(staffAuto.data.backOffice);assert.equal(staffAuto.data.admin,undefined);
+ const staffAuto=await call('GET',undefined,'auto');assert.equal(staffAuto.data.profile.role,'back_office');assert.ok(staffAuto.data.backOffice);assert.equal(staffAuto.data.admin,undefined);assert.equal(staffAuto.data.backOffice.kycDocuments.length,1);assert.equal((await upload()).status,403);assert.equal((await call('POST',{action:'review-kyc',id:docId,status:'Approved'},'auto')).status,200);
  assert.equal((await call('POST',{action:'user-role',role:'admin'},'auto')).status,403);
  assert.equal((await call('POST',{action:'review-live-account'},'auto')).status,200);
  assert.equal((await call('GET')).status,403);
@@ -89,14 +121,14 @@ try{
  await call('POST',{action:'logout'},'auto');
  profile.role='admin';
  const ownerLogin=await call('POST',{action:'login',email:user.email,password:'Fake-test-1234!'},'auto');assert.equal(ownerLogin.status,200);
- const ownerAuto=await call('GET',undefined,'auto');assert.equal(ownerAuto.data.profile.role,'admin');assert.equal(ownerAuto.data.workspace,'admin');assert.ok(ownerAuto.data.admin);assert.equal(ownerAuto.data.backOffice,undefined);assert.equal(ownerAuto.data.accounts,undefined);
+ const ownerAuto=await call('GET',undefined,'auto');assert.equal(ownerAuto.data.profile.role,'admin');assert.equal(ownerAuto.data.workspace,'admin');assert.ok(ownerAuto.data.admin);assert.equal(ownerAuto.data.backOffice,undefined);assert.equal(ownerAuto.data.accounts,undefined);assert.equal(ownerAuto.data.kycDocuments,undefined);assert.equal((await fetch(base+'/api/kyc?document='+docId,{headers:authHeaders()})).status,403);
  assert.equal((await call('POST',{action:'review-live-account'},'auto')).status,403);
  assert.equal((await call('POST',{action:'user-role'},'auto')).status,200);
  assert.equal((await call('GET')).status,403);
  switchMigration=false;
  const missing=await call('GET',undefined,'back-office');assert.equal(missing.status,503);assert.equal(missing.data.setupRequired,true);assert.ok(missing.data.error.includes('0004'));
  switchMigration=true;
- const switched=await call('GET',undefined,'back-office');assert.equal(switched.status,200,JSON.stringify(switched.data));assert.equal(switched.data.profile.id,uid);assert.equal(switched.data.profile.role,'admin');assert.equal(switched.data.workspace,'back-office');assert.ok(switched.data.backOffice);assert.equal(switched.data.admin,undefined);
+ const switched=await call('GET',undefined,'back-office');assert.equal(switched.status,200,JSON.stringify(switched.data));assert.equal(switched.data.profile.id,uid);assert.equal(switched.data.profile.role,'admin');assert.equal(switched.data.workspace,'back-office');assert.ok(switched.data.backOffice);assert.equal((await fetch(base+'/api/kyc?document='+docId+'&workspace=back-office',{headers:authHeaders()})).status,200);assert.equal(switched.data.admin,undefined);
  assert.equal((await call('POST',{action:'review-live-account'},'back-office')).status,200);
  assert.equal((await call('POST',{action:'user-role'},'back-office')).status,403);
  const admin=await call('GET',undefined,'admin');assert.equal(admin.status,200,JSON.stringify(admin.data));assert.equal(admin.data.workspace,'admin');assert.equal(admin.data.profile.id,uid);assert.ok(admin.data.admin);assert.equal(admin.data.backOffice,undefined);assert.equal(admin.data.accounts,undefined);
@@ -108,5 +140,5 @@ try{
  const adminLogin=await call('POST',{action:'login',email:user.email,password:'Fake-test-1234!'},'admin');
  assert.equal(adminLogin.status,200,JSON.stringify(adminLogin.data));
  const logout=await call('POST',{action:'logout'},'auto');assert.equal(logout.status,200,JSON.stringify(logout.data));assert.equal((await call('GET',undefined,'auto')).data.profile,null);
- console.log('PASS: Next.js HTTP routes, confirmation-required signup, token confirmation, Supabase SDK cookie sign-in, client read/RPC, same-URL role-aware sign-in, legacy redirects, role isolation, Admin in-session Back Office switching, missing migration denial and logout (mock service).');
+ console.log('PASS: Next.js HTTP routes, confirmation-required signup, token confirmation, Supabase SDK cookie sign-in, client read/RPC, same-URL role-aware sign-in, legacy redirects, role isolation, Admin in-session Back Office switching, missing migration denial, private document upload/download and review, and logout (mock service).');
 }catch(e){console.error(log);throw e;}finally{next.kill();await new Promise(r=>mock.close(r));}
