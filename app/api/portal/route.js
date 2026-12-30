@@ -16,9 +16,9 @@ const emailOf=v=>text(v,254).toLowerCase();
 const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const validPassword=v=>typeof v==='string'&&v.length>=12&&v.length<=128;
 const workspaceRoles={client:'client','back-office':'back_office',admin:'admin'};
-const workspaceActions={client:new Set(['profile','account','request','ticket','notifications-read','ib-apply']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client','verify-registration','review-registration','manual-verify','set-registration','ib-review']),admin:new Set(['profile','admin-access','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','payment-methods','payment-method-add','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry','referral-settings','referral-review','referral-reconcile','banner-save','banner-delete'])};
+const workspaceActions={client:new Set(['profile','account','request','ticket','notifications-read','ib-apply']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client','verify-registration','review-registration','manual-verify','set-registration','ib-review','banner-save','banner-delete']),admin:new Set(['profile','admin-access','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','payment-methods','payment-method-add','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry','referral-settings','referral-review','referral-reconcile'])};
 // Default to the role returned by the verified database profile; explicit legacy requests still enforce exact role.
-const capabilityForAction={'request-status':'funding_review','review-live-account':'account_review','review-kyc':'kyc_review','reply':'support_manage','signal':'signals_manage','delete-signal':'signals_manage','staff-create-account':'account_create','invite-client':'client_create','verify-registration':'registration_review','review-registration':'registration_review','manual-verify':'registration_review','set-registration':'registration_review','ib-review':'ib_review'};
+const capabilityForAction={'banner-save':'ib_review','banner-delete':'ib_review','request-status':'funding_review','review-live-account':'account_review','review-kyc':'kyc_review','reply':'support_manage','signal':'signals_manage','delete-signal':'signals_manage','staff-create-account':'account_create','invite-client':'client_create','verify-registration':'registration_review','review-registration':'registration_review','manual-verify':'registration_review','set-registration':'registration_review','ib-review':'ib_review'};
 const workspaceOf=request=>new URL(request.url).searchParams.get('workspace')||'auto';
 const workspaceAllowed=workspace=>workspace==='auto'||Object.hasOwn(workspaceRoles,workspace);
 const resolvedWorkspace=(requested,role)=>{
@@ -133,7 +133,7 @@ export async function GET(request){
    const detailsByUser=new Map(profileDetails.map(d=>[d.user_id,d]));
    const users=profiles.filter(u=>u.role==='client').map(u=>detailsByUser.has(u.id)?{...u,details:detailsByUser.get(u.id)}:u),map=new Map(profiles.map(u=>[u.id,u]));
    const names=rows=>rows.map(r=>({...r,name:map.get(r.user_id)?.name||'Client',email:map.get(r.user_id)?.email||''}));
-   return json({...result,signals,backOffice:{users,people:profiles.map(u=>detailsByUser.has(u.id)?{...u,details:detailsByUser.get(u.id)}:u),accounts:names(accounts),requests:names(requests),tickets:names(tickets),kycDocuments:names(kycDocuments),kycStatuses,ibRequests,invitesConfigured:Boolean(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)}});
+   return json({...result,signals,backOffice:{users,people:profiles.map(u=>detailsByUser.has(u.id)?{...u,details:detailsByUser.get(u.id)}:u),accounts:names(accounts),requests:names(requests),tickets:names(tickets),kycDocuments:names(kycDocuments),kycStatuses,ibRequests,banners:has('ib_review')?await query(s.from('aj_promotional_banners').select('*').order('created',{ascending:false})):[],invitesConfigured:Boolean(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)}});
   }
   const access=await getAdminAccess(s);
   const adminLimits=await query(s.from('aj_admin_limits').select('user_id,sections,permissions').order('user_id'));
@@ -147,7 +147,7 @@ query(s.from('aj_email_outbox').select('id,user_id,template_code,recipient,subje
   ]);
   const categories=await s.from('aj_template_categories').select('id,name').order('position');
   if(categories.error&&!['PGRST205','42P01'].includes(categories.error.code))throw categories.error;
-  return json({...result,admin:{users,audit,staffPermissions,templates,categories:categories.data,integrations,outbox,referrals,banners:access.sections.includes('referrals')?await query(s.from('aj_promotional_banners').select('*').order('created',{ascending:false})):[],smtp:access.sections.includes('mail_server')?await adminSmtp():{},access,adminLimits,invitesConfigured:Boolean(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)}});
+  return json({...result,admin:{users,audit,staffPermissions,templates,categories:categories.data,integrations,outbox,referrals,smtp:access.sections.includes('mail_server')?await adminSmtp():{},access,adminLimits,invitesConfigured:Boolean(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)}});
  } catch(e){return fail(e)}
 }
 async function prepareAuthMail(request,email,kind){

@@ -383,3 +383,5 @@ Official documentation:
 
 ### Promotional Banner
 Apply `supabase/migrations/0032_promotional_banners.sql` after 0031 before deploying. Admins with Referral commissions access can manage banner titles, HTTPS image URLs and visibility. Approved IBs with a shareable referral link can copy personalized HTML embeds or their referral link. Images must be hosted separately. Existing referral attribution is unchanged.
+
+Apply migration 0033 after 0032 to move banner management to Back Office staff with IB review permission.
