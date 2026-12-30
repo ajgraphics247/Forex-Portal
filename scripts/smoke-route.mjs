@@ -69,7 +69,7 @@ mock.listen(0,'127.0.0.1');await once(mock,'listening');
 const mockUrl='http://127.0.0.1:'+mock.address().port;
 const reserv=createServer();reserv.listen(0,'127.0.0.1');await once(reserv,'listening');const port=reserv.address().port;await new Promise(r=>reserv.close(r));
 const base='http://127.0.0.1:'+port;
-const next=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port',String(port)],{env:{...process.env,NEXT_TELEMETRY_DISABLED:'1',NEXT_PUBLIC_SUPABASE_URL:mockUrl,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_mock_only',SUPABASE_SECRET_KEY:'sb_secret_mock_only',AJ_PORTAL_ORIGIN:base},stdio:['ignore','pipe','pipe']});
+const next=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port',String(port)],{env:{...process.env,NEXT_TELEMETRY_DISABLED:'1',NEXT_PUBLIC_SUPABASE_URL:mockUrl,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_mock_only',SUPABASE_SECRET_KEY:'sb_secret_mock_only',AJ_PORTAL_ORIGIN:base,SMTP_ENABLED:'false',SMTP_HOST:'',CRON_SECRET:'synthetic-cron-route-secret'},stdio:['ignore','pipe','pipe']});
 let log='';next.stdout.on('data',b=>log+=b);next.stderr.on('data',b=>log+=b);
 let cookies=new Map();
 function capture(response){for(const c of response.headers.getSetCookie()){const pair=c.split(';')[0];const i=pair.indexOf('=');const k=pair.slice(0,i),v=pair.slice(i+1);if(v)cookies.set(k,v);else cookies.delete(k);}}
@@ -81,6 +81,9 @@ try{
  for(let i=0;i<30;i++){try{await fetch(base+'/');ready=true;break}catch{await sleep(500)}}
  if(!ready)throw Error('Next server did not start: '+log);
  assert.equal((await fetch(base+'/')).status,200);
+ assert.equal((await fetch(base+'/api/mail-worker')).status,401);
+ assert.equal((await fetch(base+'/api/mail-worker',{headers:{Authorization:'Bearer wrong-secret'}})).status,401);
+ const worker=await fetch(base+'/api/mail-worker',{headers:{Authorization:'Bearer synthetic-cron-route-secret'}});assert.equal(worker.status,200);assert.equal((await worker.json()).paused,true);
  for(const route of ['/back-office','/admin']){
   const redirect=await fetch(base+route,{redirect:'manual'});assert.ok([307,308].includes(redirect.status));assert.equal(new URL(redirect.headers.get('location'),base).pathname,'/');
  }
@@ -142,12 +145,12 @@ try{
  staffPermissions=['client_create','account_create'];
  assert.equal((await call('POST',{action:'invite-client',name:'Existing Client',email:user.email,country:'Pakistan'},'auto')).status,409);assert.equal(inviteCalls,0);
  const invitation=await call('POST',{action:'invite-client',name:'Invited Client',email:'invited@example.invalid',country:'Pakistan',initialAccount:'live'},'auto');assert.equal(invitation.status,201,JSON.stringify(invitation.data));assert.equal(invitation.data.clientId,invitedId);assert.equal(inviteCalls,1);assert.ok(accounts.some(a=>a.user_id===invitedId&&a.account_type==='live'&&a.status==='Pending'));
- assert.equal((await call('POST',{action:'save-integration',category:'mail'},'auto')).status,403);
+ assert.equal((await call('POST',{action:'save-integration',category:'mail'},'auto')).status,403);assert.equal((await call('POST',{action:'smtp-test'},'auto')).status,403);assert.equal((await call('POST',{action:'smtp-process'},'auto')).status,403);assert.equal((await call('POST',{action:'smtp-retry',id:'00000000-0000-4000-8000-000000000099'},'auto')).status,403);
  staffPermissions=[...allPermissions];
  await call('POST',{action:'logout'},'auto');
  profile.role='admin';
  const ownerLogin=await call('POST',{action:'login',email:user.email,password:'Fake-test-1234!'},'auto');assert.equal(ownerLogin.status,200);
- const ownerAuto=await call('GET',undefined,'auto');assert.equal(ownerAuto.data.profile.role,'admin');assert.equal(ownerAuto.data.workspace,'admin');assert.ok(ownerAuto.data.admin);assert.equal(ownerAuto.data.backOffice,undefined);assert.equal(ownerAuto.data.accounts,undefined);assert.equal(ownerAuto.data.kycDocuments,undefined);assert.equal(ownerAuto.data.admin.templates.length,1);assert.equal(ownerAuto.data.admin.integrations.length,1);assert.equal((await call('POST',{action:'save-email-template',code:'welcome'},'auto')).status,200);assert.equal((await call('POST',{action:'save-integration',category:'mail'},'auto')).status,200);assert.equal((await fetch(base+'/api/kyc?document='+docId,{headers:authHeaders()})).status,403);
+ const ownerAuto=await call('GET',undefined,'auto');assert.equal(ownerAuto.data.profile.role,'admin');assert.equal(ownerAuto.data.workspace,'admin');assert.ok(ownerAuto.data.admin);assert.equal(ownerAuto.data.backOffice,undefined);assert.equal(ownerAuto.data.accounts,undefined);assert.equal(ownerAuto.data.kycDocuments,undefined);assert.equal(ownerAuto.data.admin.templates.length,1);assert.equal(ownerAuto.data.admin.integrations.length,1);assert.equal((await call('POST',{action:'save-email-template',code:'welcome'},'auto')).status,200);assert.equal((await call('POST',{action:'save-integration',category:'platform'},'auto')).status,200);assert.equal((await call('POST',{action:'save-integration',category:'mail'},'auto')).status,400);assert.equal(ownerAuto.data.admin.smtp.ready,false);assert.equal(ownerAuto.data.admin.smtp.password,undefined);assert.equal((await call('POST',{action:'smtp-test'},'auto')).status,400);assert.equal((await call('POST',{action:'smtp-process'},'auto')).status,400);assert.equal((await fetch(base+'/api/kyc?document='+docId,{headers:authHeaders()})).status,403);
  assert.equal((await call('POST',{action:'review-live-account'},'auto')).status,403);
  assert.equal((await call('POST',{action:'user-role'},'auto')).status,200);
  assert.equal((await call('GET')).status,403);

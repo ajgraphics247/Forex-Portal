@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {SMTPServer} from 'smtp-server';
+import nodemailer from 'nodemailer';
+import {smtpConfig,smtpPublicStatus,transportFor,processOutbox,sendTestEmail,classifySmtpError} from '../lib/smtp.mjs';
+import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {execFileSync} from 'node:child_process';
+const env={SMTP_ENABLED:'true',SMTP_HOST:'smtp.example.invalid',SMTP_PORT:'587',SMTP_USER:'test-user',SMTP_PASSWORD:'synthetic-test-secret',SMTP_FROM_EMAIL:'notifications@example.invalid',SUPABASE_SECRET_KEY:'synthetic-test-key',CRON_SECRET:'synthetic-cron-secret'};
+test('SMTP configuration is strict and never leaks credentials to Admin UI',()=>{
+ const c=smtpConfig(env);assert.equal(c.ready,true);
+ assert.equal(c.enabled,true);
+ assert.equal(smtpConfig({...env,SMTP_PORT:'25'}).ready,false);
+ assert.equal(smtpConfig({...env,SMTP_HOST:'https://evil.invalid'}).ready,false);
+ assert.equal(smtpConfig({...env,SMTP_FROM_EMAIL:'two@example.invalid,other@example.invalid'}).ready,false);
+ assert.equal(smtpConfig({...env,SMTP_PASSWORD:''}).ready,false);
+ assert.equal(smtpConfig({...env,SMTP_ENABLED:'false'}).enabled,false);
+ assert.ok(!JSON.stringify(smtpPublicStatus(env)).includes('synthetic-test-secret'));
+ assert.ok(!JSON.stringify(smtpPublicStatus(env)).includes('test-user'));
+ let options;
+ transportFor(c,o=>{options=o;return {}});
+ assert.equal(options.requireTLS,true);assert.equal(options.tls.rejectUnauthorized,true);
+ transportFor(smtpConfig({...env,SMTP_PORT:'465'}),o=>{options=o;return {}});
+ assert.equal(options.secure,true);
+ assert.equal(classifySmtpError({code:'ETIMEDOUT',command:'DATA'}).result,'uncertain');
+ assert.equal(classifySmtpError({code:'ECONNECTION',command:'CONN'}).result,'uncertain');
+ assert.equal(classifySmtpError({code:'ETIMEDOUT',command:'CONN',timeoutType:'CONNECT_TIMEOUT'}).result,'retry');
+ assert.equal(classifySmtpError({code:'ETIMEDOUT',command:'CONN',timeoutType:'SOCKET_TIMEOUT'}).result,'uncertain');
+ assert.equal(classifySmtpError({code:'EENVELOPE',responseCode:550}).result,'failed');
+ assert.equal(classifySmtpError({code:'EMESSAGE',responseCode:451,command:'DATA'}).result,'retry');
+});
+test('Worker sends real MIME messages through authenticated, certificate-validated local SMTP with STARTTLS and records outcomes',async()=>{
+ const temp=mkdtempSync(join(tmpdir(),'aj-smtp-test-'));
+ const key=join(temp,'key.pem'),cert=join(temp,'cert.pem');
+ execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-keyout',key,'-out',cert,'-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost'],{stdio:'ignore'});
+ const certificate=readFileSync(cert),messages=[];
+ const server=new SMTPServer({
+  key:readFileSync(key),cert:certificate,secure:false,authOptional:false,disabledCommands:[],
+  onAuth(auth,session,cb){auth.username==='test-user'&&auth.password==='synthetic-test-secret'&&session.secure?cb(null,{user:'test-user'}):cb(new Error('Unauthorized'))},
+  onData(stream,session,cb){let data='';stream.on('data',chunk=>data+=chunk);stream.on('end',()=>{messages.push({data,secure:session.secure,to:session.envelope.rcptTo[0].address});cb(null,'accepted');});}
+ });
+ await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
+ try{
+  const c=smtpConfig(env);
+  const factory=config=>transportFor(config,options=>nodemailer.createTransport({...options,host:'127.0.0.1',port:server.server.address().port,tls:{...options.tls,ca:certificate,servername:'localhost'}}));
+  const row={id:'00000000-0000-4000-8000-000000000015',claim_token:'claim-token',recipient:'client@example.invalid',subject:'Welcome Client',body:'Hello client. Your demo account is ready.'};
+  let queue=[row],finishes=[];
+  const service={async rpc(name,params){if(name==='aj_claim_email')return {data:queue.shift()||null};if(name==='aj_finish_email'){finishes.push(params);return {data:true};}throw Error('Unexpected RPC')}};
+  const counts=await processOutbox(service,c,{transportFactory:factory});
+  assert.equal(counts.sent,1);assert.equal(finishes[0].p_result,'sent');assert.equal(finishes[0].p_token,'claim-token');
+  assert.equal(messages[0].secure,true);assert.equal(messages[0].to,row.recipient);assert.match(messages[0].data,/Welcome Client/);assert.match(messages[0].data,/aj-00000000-0000-4000-8000-000000000015@example.invalid/);
+  await sendTestEmail(c,'admin@example.invalid',factory);
+  assert.equal(messages.length,2);assert.equal(messages[1].to,'admin@example.invalid');
+  queue=[row];finishes=[];
+  const tempFailure=await processOutbox(service,c,{transportFactory:()=>({async sendMail(){throw Object.assign(Error('sensitive SMTP reply'),{responseCode:451,command:'DATA'})}})});
+  assert.equal(tempFailure.retry,1);assert.equal(finishes[0].p_error,'SMTP temporarily unavailable.');
+  queue=[row];finishes=[];
+  const ambiguous=await processOutbox(service,c,{transportFactory:()=>({async sendMail(){throw Object.assign(Error('lost connection'),{code:'ETIMEDOUT',command:'DATA'})}})});
+  assert.equal(ambiguous.uncertain,1);assert.equal(finishes[0].p_result,'uncertain');
+  const paused=await processOutbox(service,{...c,enabled:false},{transportFactory:()=>{throw Error('Should not connect')}});
+  assert.equal(paused.paused,true);
+ }finally{await new Promise(resolve=>server.close(resolve));rmSync(temp,{recursive:true,force:true});}
+});

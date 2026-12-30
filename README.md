@@ -1,15 +1,46 @@
 # AJ Portal — GitHub + Vercel + Supabase
 
-A white-and-blue Forex portal with independent Client, Back Office, and Admin workspaces. There is no public marketing website. Users sign in and register with Supabase Auth, and all portal data is persisted in Supabase PostgreSQL. This replaces the previous local SQLite backend. No real trading or payments are connected. Provider integrations are saved configuration only; transactional messages are queued but not sent.
+A white-and-blue Forex portal with independent Client, Back Office, and Admin workspaces. There is no public marketing website. Users sign in and register with Supabase Auth, and all portal data is persisted in Supabase PostgreSQL. This replaces the previous local SQLite backend. No real trading or payments are connected. Platform, payment and analytics integrations are saved configuration only. V9 sends transactional emails over SMTP once configured and explicitly enabled.
 
-## V8 — settings layout fix (upgrade from V7)
+## V9 — automatic SMTP delivery (upgrade from V8/V7)
 
-This update fixes the styling of Email Templates, the integration pages, Back Office permission controls, and the read-only client preview. It introduces no new database changes. If V7 was already installed, do **not** rerun any SQL migrations. Commit the complete extracted source to your existing repository, including the new `app/components/admin-settings.css` file, the updated `app/components/AdminSettings.tsx`, `app/components/PortalWorkspace.tsx`, and `app/globals.css` (the settings styles moved out of globals.css). Allow Vercel to finish the new production deployment, then reload the portal. Email delivery and provider connections remain inactive.
+1. Back up the existing database. In Supabase SQL Editor run only `supabase/migrations/0007_smtp_delivery.sql` if migration 0006 is already installed. Otherwise run the missing migrations in numeric order. This is an incremental migration; existing clients/accounts/settings remain.
+2. Upload this complete source to the existing GitHub repository and redeploy on Vercel. Keep existing Supabase environment variables.
+3. Configure the mail variables in the next section. Send a test from Admin → Mail server before enabling delivery.
+4. Historical unsent notifications from V7/V8 are marked **Held**. Review and individually release them from Admin → Email outbox if appropriate; no surprise bulk sends to old recipients.
+
+### Configure SMTP for automatic client emails
+
+Use a transactional SMTP provider that permits your use case, with a verified sending address/domain. In Vercel → Project → Settings → Environment Variables add the following to **Production** (use separate test credentials and a separate database in Preview):
+
+| Variable | Value |
+| --- | --- |
+| SMTP_HOST | Your provider's SMTP hostname, without a URL scheme |
+| SMTP_PORT | 587 (required STARTTLS) or 465 (implicit TLS) |
+| SMTP_USER | Provider SMTP username |
+| SMTP_PASSWORD | Provider SMTP or application password; use a sensitive/secret variable |
+| SMTP_FROM_EMAIL | Verified sender email, e.g. notifications@yourdomain.com |
+| SMTP_FROM_NAME | AJ Portal |
+| SUPABASE_SECRET_KEY | Existing server-only Supabase secret key (legacy SUPABASE_SERVICE_ROLE_KEY also supported) |
+| CRON_SECRET | Generate a strong random secret of at least 32 characters; keep private |
+| SMTP_ENABLED | false until the test succeeds, then change to true |
+
+Never use NEXT_PUBLIC_ for these credentials, put them in the portal, commit secrets to GitHub, or share them in chat. Redeploy after changing variables. SMTP connections use TLS with certificate verification and authenticated Nodemailer, only ports 465/587, not port 25. Set your provider's domain verification/DNS records (SPF, DKIM and DMARC policy as appropriate).
+
+Sign in as Admin, open **Mail server**, verify the displayed nonsecret settings and click **Send test to my email**. The test is sent only to the administrator's own verified email, even while automatic delivery is paused. Check your inbox/spam. Then change SMTP_ENABLED to true in Vercel and redeploy. The same SMTP provider may separately be configured in **Supabase Auth → SMTP Settings** for password, signup confirmation and invitation emails. Those are independent of the AJ Portal transactional templates.
+
+New client welcome messages wait until email verification and invitation password setup (if applicable) are complete. Live/Demo creation, Live approval/rejection and KYC decision events use the existing editable templates. The database atomically claims messages, prevents concurrent double claims, and stores Sent (SMTP acceptance, not guaranteed inbox delivery), Failed, Queued, Held, Skipped, or Needs review. Known temporary failures retry with backoff up to five attempts; expired or ambiguous SMTP outcomes require manual review to avoid duplicate delivery. A disabled template or changed/ineligible recipient will not be sent.
+
+Event handlers trigger prompt background processing after the API response; the included protected Vercel cron runs daily at 03:00 UTC (Hobby-compatible). It processes due messages in bounded batches, including messages missed by event processing. For quicker automatic recovery on a plan with frequent cron support, change the expression in `vercel.json` to `*/5 * * * *`, redeploy and verify cron is enabled. Admin → Email outbox → Process queue also processes due messages immediately. A high-volume brokerage needs a dedicated durable worker/scheduler with appropriate sending limits; SMTP acceptance cannot guarantee delivery, and SMTP cannot guarantee exactly-once sends.
+
+### Previous settings layout fix (V8)
+
+The V8 update fixed the styling of Email Templates, the integration pages, Back Office permission controls, and the read-only client preview. V8 had no new database changes; V9 requires the new 0007 migration. Commit the complete extracted source to your existing repository, including the new `app/components/admin-settings.css` file, the updated `app/components/AdminSettings.tsx`, `app/components/PortalWorkspace.tsx`, and `app/globals.css` (the settings styles moved out of globals.css). Allow Vercel to finish the new production deployment, then reload the portal. Provider connections other than configured SMTP remain inactive.
 
 ## Upgrade an installation older than V7
 
 1. Back up your AJ Portal database before upgrading.
-2. In the existing Supabase project, open SQL Editor. If you already applied migration 0005 for v6, run only `supabase/migrations/0006_staff_permissions_and_settings.sql`. If on an older version, apply only missing migrations in numeric order, ending with 0006. Do not rerun earlier migrations or the admin setup script if already applied.
+2. In the existing Supabase project, open SQL Editor. If you already applied migration 0005 for v6, run migrations 0006 and 0007 in order. If on an older version, apply only missing migrations in numeric order, ending with 0007. Do not rerun earlier migrations or the admin setup script if already applied.
 3. Update the existing GitHub repository with this version’s source files, retaining your existing Vercel environment variables, and redeploy.
 4. All users, including existing clients, staff, and the administrator, sign in at the same root URL. The portal automatically selects the correct workspace using the verified database role. Previous /admin and /back-office bookmarks redirect to the root. Existing accounts and records are preserved; Live records remain Live. Previously Reviewed live applications must be KYC-verified and explicitly Approved before new funding inquiries. Existing staff receive their previous review permissions; Admin may assign the new client/account creation controls.
 
@@ -27,11 +58,11 @@ There is one sign-in page and one portal URL for all roles. There is no Admin bu
 
 1. Sign in at https://supabase.com/dashboard and create a dedicated project for AJ Portal.
 2. Open **SQL Editor → New query**.
-3. Open the included file `supabase/migrations/0001_aj_portal.sql`. Copy its complete contents into the editor and click **Run** once. Next run `supabase/migrations/0002_separate_workspaces.sql`, then `supabase/migrations/0003_live_accounts.sql`, then `supabase/migrations/0004_admin_workspace_switch.sql`, then `supabase/migrations/0005_kyc_verification.sql`, then `supabase/migrations/0006_staff_permissions_and_settings.sql`, each once in a new SQL query.
+3. Open the included file `supabase/migrations/0001_aj_portal.sql`. Copy its complete contents into the editor and click **Run** once. Next run `supabase/migrations/0002_separate_workspaces.sql`, then `supabase/migrations/0003_live_accounts.sql`, then `supabase/migrations/0004_admin_workspace_switch.sql`, then `supabase/migrations/0005_kyc_verification.sql`, then `supabase/migrations/0006_staff_permissions_and_settings.sql`, then `supabase/migrations/0007_smtp_delivery.sql`, each once in a new SQL query.
 4. In the project's **Connect** dialog or **Settings → API Keys**, copy the Project URL and **publishable** key (or the legacy anon key). Do not use secret or service_role keys. Ordinary sign-in and portal operations use the publishable key; only the optional staff client invitation endpoint requires a separate server-only secret key (see section 9).
 5. Under Authentication, enable email/password sign-ups and email confirmation. Supabase Auth creates each ordinary client profile automatically through the included database trigger.
 
-The first migration creates five namespaced tables (`aj_profiles`, `aj_accounts`, `aj_requests`, `aj_tickets`, and `aj_signals`), indexes, role checks, RLS policies, and a constrained RPC. It does not alter or delete unrelated data. The second migration adds Back Office roles, role-specific access policies and the audit log. The third migration adds separate Live and Demo account types and preserves existing Demo records. The fourth adds Admin-only workspace switching and audit workspace tracking. The fifth creates the KYC tables, private Storage bucket, access policies, and account approval gate. The sixth adds granular staff grants, invitation setup, read-only previews, email templates/outbox and nonsecret integration configuration, preserving previous records. All migrations are transactional and intended to be run once; do not rerun previously applied migrations. The earlier SQLite demo dataset is not automatically migrated.
+The first migration creates five namespaced tables (`aj_profiles`, `aj_accounts`, `aj_requests`, `aj_tickets`, and `aj_signals`), indexes, role checks, RLS policies, and a constrained RPC. It does not alter or delete unrelated data. The second migration adds Back Office roles, role-specific access policies and the audit log. The third migration adds separate Live and Demo account types and preserves existing Demo records. The fourth adds Admin-only workspace switching and audit workspace tracking. The fifth creates the KYC tables, private Storage bucket, access policies, and account approval gate. The sixth adds granular staff grants, invitation setup, read-only previews, email templates/outbox and nonsecret integration configuration, preserving previous records. The seventh adds the secure SMTP claim, retry and test functions and delivery state. All migrations are transactional and intended to be run once; do not rerun previously applied migrations. The earlier SQLite demo dataset is not automatically migrated.
 
 ## 2. Upload the source to GitHub
 
@@ -145,9 +176,9 @@ Ensure Site URL is the correct deployed portal origin and redeploy Vercel after 
 
 ## 10. Admin email templates and integration settings
 
-Admin can edit, enable or disable seven plain-text transactional templates (welcome, live/demo account created, live approved/rejected, KYC verified/rejected). Events generate **Queued** messages in the Admin Email outbox using placeholders `{{client_name}}`, `{{account_name}}`, `{{account_type}}`, `{{portal_name}}`. The outbox does not deliver email automatically; a separate transactional mail sender is needed. Supabase Auth invitations and confirmation emails use the Auth SMTP configuration and Auth's separate templates.
+Admin can edit, enable or disable seven plain-text transactional templates (welcome, live/demo account created, live approved/rejected, KYC verified/rejected). Events generate **Queued** messages in the Admin Email outbox using placeholders `{{client_name}}`, `{{account_name}}`, `{{account_type}}`, `{{portal_name}}`. The outbox delivers automatically via the configured SMTP sender when SMTP_ENABLED=true; prior held messages require Admin release. Supabase Auth invitations and confirmation emails use the Auth SMTP configuration and Auth's separate templates.
 
-The Admin panel includes independently saved platform, mail server, payment and analytics configuration screens. They store only nonsecret configuration values in Supabase; provider credentials must be configured in the relevant server-side secret store. They do not connect to arbitrary endpoints, activate trading, process payments, send queued emails or transmit analytics events. Actual connectors must be implemented and tested for your chosen providers.
+The Admin panel includes independently saved platform, payment and analytics configuration screens. They store only nonsecret configuration values in Supabase and do not activate trading, process payments or transmit analytics events. The separate Mail server page displays the configured Vercel SMTP connection, provides a test and processes the transactional outbox. Actual trading, payments and analytics connectors remain to be implemented.
 
 ## Local development
 
@@ -166,7 +197,7 @@ Open http://localhost:3000. Use a development Supabase project to avoid accident
 - Supabase manages authentication, session rotation and password storage. Session cookies are HTTP-only. Verified server identity and RLS enforce per-user access; role-restricted RPC operations check the acting user.
 - Database permission tests cover migration preservation, anonymous denial, user isolation, role escalation denial, role assignment/revocation, demo funding approvals, live inquiry status and balance restrictions, KYC Storage RLS, immutable submitted files, identity/address review, KYC-gated live approval, support, audit access and suspension.
 - Signals, prices and charts are demonstration examples. There are no real money transfers, actual trading, MT4/MT5 connection, commissions, automated KYC or real financial advice.
-- Password-reset email UI and live trading/payments remain future work. For production, complete email delivery, abuse protection, monitoring, security review, backups, and applicable financial regulatory obligations.
+- Password-reset email UI and live trading/payments remain future work. For production, configure and test SMTP delivery, abuse protection, monitoring, security review, backups, and applicable financial regulatory obligations.
 - The current dashboard loads up to 5,000 rows per record list (and 100 recent signals); add server-side pagination before a larger production rollout.
 - User records from the earlier local SQLite demonstration are not transferred. Add a separate migration only if you have real existing records to move.
 - This package is ready to import and configure. It has not been deployed to your Vercel account or tested against your live Supabase project, because no project or account access has been supplied.
@@ -183,3 +214,7 @@ Official documentation:
 
 - https://supabase.com/docs/reference/javascript/auth-admin-inviteuserbyemail
 - https://supabase.com/docs/guides/auth/auth-smtp
+
+- https://vercel.com/kb/guide/sending-emails-from-an-application-on-vercel
+- https://vercel.com/docs/schedules/cron-jobs/manage-cron-jobs
+- https://nodemailer.com/smtp.html
