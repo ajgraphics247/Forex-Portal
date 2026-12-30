@@ -241,6 +241,28 @@ useEffect(()=>{
  return()=>{stopped=true;inFlight?.abort();window.clearInterval(interval);window.removeEventListener('focus',visible);document.removeEventListener('visibilitychange',visible)};
 },[isClient,profileId,data?.workspace,data?.suspended,data?.invitePending,busy,loading,modal]);
 
+// Keep only the Back Office dashboard live: fetch new data every few seconds, without reloading the page.
+const liveDashboard=isBackOffice&&(selectedTab==='Back Office Dashboard'||!backOfficeNav.some(([label])=>label===selectedTab));
+useEffect(()=>{
+ if(!liveDashboard||!profileId||busy||loading||modal)return;
+ let stopped=false; let inFlight:AbortController|null=null;
+ const sync=async()=>{
+  if(stopped||document.visibilityState!=='visible'||inFlight)return;
+  const controller=new AbortController();inFlight=controller;
+  try{
+   const r=await fetch('/api/portal?workspace=back-office',{cache:'no-store',signal:controller.signal});
+   if(!r.ok)return;
+   const p=await r.json() as Row;
+   if(stopped||p.profile?.id!==profileId||p.workspace!=='back-office'||!p.backOffice)return;
+   setData(current=>current?.profile?.id===profileId&&current?.workspace==='back-office'?p:current);
+  }catch{/* Keep what is on screen if the connection drops. */}
+  finally{if(inFlight===controller)inFlight=null;}
+ };
+ void sync();
+ const interval=window.setInterval(sync,5000);
+ return()=>{stopped=true;inFlight?.abort();window.clearInterval(interval)};
+},[liveDashboard,profileId,busy,loading,modal]);
+
 useEffect(()=>{
  if(!profileId||!data?.workspace||data.suspended||data.invitePending)return;
  try{sessionStorage.setItem(pageKey,JSON.stringify({id:profileId,role,workspace,tab,mode}))}catch{}
