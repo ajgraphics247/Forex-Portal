@@ -1,0 +1,130 @@
+/* Settings-specific styles travel with AdminSettings, rather than relying on an older global stylesheet. */
+.permission-editor { display: grid; gap: 16px; }
+.settings-person {
+  display: flex; flex-direction: column; gap: 4px; padding: 14px 16px;
+  background: #f1f6ff; border: 1px solid #dce7fc; border-radius: 8px;
+  color: #244c8a; margin-bottom: 10px; overflow-wrap: anywhere;
+}
+.settings-person span { font-size: 12px; color: #5e7799; }
+.permission-list { display: grid; gap: 8px; max-height: 45vh; overflow: auto; padding: 3px; }
+.permission-choice {
+  display: flex; gap: 11px; align-items: flex-start; border: 1px solid #dfe7f1;
+  padding: 12px; border-radius: 8px; cursor: pointer;
+}
+.permission-choice.chosen { background: #f1f6ff; border-color: #b9d0ff; }
+.permission-choice input, .settings-check input {
+  accent-color: #2463eb; appearance: auto; width: 16px; height: 16px;
+  margin: 2px 0 0; flex-shrink: 0;
+}
+.permission-choice b { display: block; font-size: 13px; color: #243e65; }
+.permission-choice small { display: block; font-size: 12px; color: #65758e; margin-top: 4px; line-height: 1.45; }
+.settings-actions { display: flex; gap: 9px; justify-content: flex-end; flex-wrap: wrap; }
+.permission-tags { display: flex; flex-wrap: wrap; gap: 5px; max-width: 500px; }
+.permission-tags span { background: #edf3ff; color: #2456b4; padding: 5px 8px; border-radius: 5px; font-size: 11px; line-height: 1.35; }
+
+/* Email template layout */
+.settings-split {
+  display: grid; grid-template-columns: minmax(215px, 260px) minmax(0, 1fr);
+  gap: 28px; align-items: start; min-width: 0;
+}
+.settings-list {
+  display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; align-content: start;
+  min-width: 0; background: #f7f9fc; border: 1px solid #e5eaf2;
+  border-radius: 10px; padding: 8px;
+}
+.settings-list button {
+  display: flex; gap: 10px; text-align: left; align-items: flex-start;
+  border: 1px solid transparent; border-radius: 7px; background: transparent;
+  color: #4b5d78; padding: 12px; width: 100%; min-width: 0; cursor: pointer;
+  transition: background .15s, border-color .15s;
+}
+.settings-list button:hover { background: white; border-color: #dbe4f2; }
+.settings-list button.selected-template { background: white; border-color: #b6ceff; color: #195ee8; box-shadow: 0 2px 7px #163d7b0b; }
+.settings-list button > svg { margin-top: 2px; flex: 0 0 18px; }
+.settings-list button span { min-width: 0; flex: 1; }
+.settings-list b { display: block; font-size: 13px; font-weight: 650; line-height: 1.45; overflow-wrap: anywhere; }
+.settings-list small {
+  display: flex; align-items: center; gap: 5px; font-size: 11px;
+  margin-top: 4px; color: #687891; font-weight: 500;
+}
+.settings-list small::before { content: ''; height: 6px; width: 6px; border-radius: 50%; background: #9aa8bb; flex-shrink: 0; }
+.settings-list small.template-enabled { color: #087d59; }
+.settings-list small.template-enabled::before { background: #15966b; }
+
+/* Shared, fully styled settings controls */
+.settings-form { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.settings-form label, label.settings-form { display: flex; flex-direction: column; gap: 7px; font-size: 13px; color: #344d71; font-weight: 600; min-width: 0; }
+.settings-form input:not([type="checkbox"]), .settings-form textarea, .settings-form select {
+  display: block; border: 1px solid #d6e1ed; background: white; border-radius: 7px;
+  padding: 11px 12px; width: 100%; color: #162d4b; font-family: inherit;
+  font-size: 14px; font-weight: 400; line-height: 1.5; min-width: 0; min-height: 44px;
+}
+.settings-form input::placeholder, .settings-form textarea::placeholder { color: #8794a8; }
+.settings-form textarea { resize: vertical; min-height: 190px; }
+.settings-form input:focus, .settings-form textarea:focus, .settings-form select:focus {
+  border-color: #2c65e4; outline: 2px solid #e0eaff; outline-offset: 1px;
+}
+.settings-form .settings-check {
+  flex-direction: row; align-items: center; gap: 8px; border: 1px solid #dfe7f3;
+  padding: 8px 11px; background: #f8faff; border-radius: 7px; white-space: nowrap;
+}
+.settings-form .settings-check input { margin: 0; }
+.settings-form .btn { align-self: flex-start; }
+.settings-form-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding-bottom: 14px; border-bottom: 1px solid #e7edf5; flex-wrap: wrap;
+}
+.settings-form-head h3 { color: #14294d; font-size: 18px; font-weight: 700; line-height: 1.35; }
+.settings-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.settings-vars-caption { font-size: 12px; font-weight: 600; color: #536785; margin-bottom: 7px; }
+.settings-vars { display: flex; gap: 6px; flex-wrap: wrap; }
+.settings-vars button {
+  border: 1px solid #cddcf6; border-radius: 5px; padding: 7px 9px; background: #f2f6ff;
+  color: #285bb0; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  cursor: pointer; max-width: 100%; overflow-wrap: anywhere;
+}
+.settings-vars button:hover { border-color: #82abff; background: #e8f0ff; }
+.email-preview { padding: 18px; background: #f7faff; border: 1px solid #dce6f7; border-radius: 9px; overflow-wrap: anywhere; }
+.email-preview > span { display: block; color: #617b9d; font-size: 12px; font-weight: 600; }
+.email-preview h4 { margin: 12px 0 10px; font-size: 16px; color: #213b62; font-weight: 650; line-height: 1.4; }
+.email-preview p { white-space: pre-wrap; font-size: 13px; color: #3d567c; line-height: 1.65; }
+.settings-footer { display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid #e7edf5; padding-top: 15px; flex-wrap: wrap; }
+
+/* Provider configuration */
+.integration-state {
+  display: flex; gap: 12px; align-items: center; padding: 16px;
+  background: #f2f6ff; border: 1px solid #d8e4fb; border-radius: 9px; color: #2b59ad;
+}
+.integration-state p { color: #617b9d; font-size: 12px; margin-top: 4px; }
+.settings-note { display: flex; gap: 8px; align-items: flex-start; margin: 0; line-height: 1.5; }
+.settings-note svg { flex-shrink: 0; }
+.settings-search { margin-bottom: 15px; max-width: 340px; }
+.preview-select { max-width: 550px; }
+.client-preview-banner {
+  display: flex; gap: 10px; align-items: center; padding: 15px; background: #edf4ff;
+  border: 1px solid #d1e1fc; color: #2556ab; border-radius: 9px; margin-bottom: 15px; flex-wrap: wrap;
+}
+.client-preview-banner > div:first-of-type { flex: 1; min-width: 0; }
+.client-preview-banner p { color: #557196; font-size: 12px; overflow-wrap: anywhere; margin-top: 3px; }
+.preview-nav { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+.preview-nav button { padding: 8px 10px; border-radius: 6px; border: 1px solid #dbe4f1; background: white; color: #557296; font-size: 12px; cursor: pointer; }
+.preview-nav button.active { color: #2864e5; background: #edf3ff; border-color: #c8d8ff; font-weight: 650; }
+
+@media (max-width: 1150px) {
+  .settings-split { grid-template-columns: minmax(190px, 220px) minmax(0, 1fr); gap: 18px; }
+}
+@media (max-width: 930px) {
+  .settings-split { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .settings-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .settings-fields { grid-template-columns: minmax(0, 1fr); }
+  .settings-list button { padding: 9px; gap: 7px; }
+  .settings-list b { font-size: 12px; }
+  .settings-list button > svg { flex-basis: 15px; width: 15px; }
+  .settings-footer .btn { flex: 1; }
+  .email-preview { padding: 14px; }
+}
+@media (max-width: 380px) {
+  .settings-list { grid-template-columns: minmax(0, 1fr); }
+}

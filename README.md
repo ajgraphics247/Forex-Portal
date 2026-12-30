@@ -2,7 +2,11 @@
 
 A white-and-blue Forex portal with independent Client, Back Office, and Admin workspaces. There is no public marketing website. Users sign in and register with Supabase Auth, and all portal data is persisted in Supabase PostgreSQL. This replaces the previous local SQLite backend. No real trading or payments are connected. Provider integrations are saved configuration only; transactional messages are queued but not sent.
 
-## Upgrade an existing AJ Portal installation to v7
+## V8 — settings layout fix (upgrade from V7)
+
+This update fixes the styling of Email Templates, the integration pages, Back Office permission controls, and the read-only client preview. It introduces no new database changes. If V7 was already installed, do **not** rerun any SQL migrations. Commit the complete extracted source to your existing repository, including the new `app/components/admin-settings.css` file, the updated `app/components/AdminSettings.tsx`, `app/components/PortalWorkspace.tsx`, and `app/globals.css` (the settings styles moved out of globals.css). Allow Vercel to finish the new production deployment, then reload the portal. Email delivery and provider connections remain inactive.
+
+## Upgrade an installation older than V7
 
 1. Back up your AJ Portal database before upgrading.
 2. In the existing Supabase project, open SQL Editor. If you already applied migration 0005 for v6, run only `supabase/migrations/0006_staff_permissions_and_settings.sql`. If on an older version, apply only missing migrations in numeric order, ending with 0006. Do not rerun earlier migrations or the admin setup script if already applied.
