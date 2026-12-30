@@ -54,7 +54,6 @@ export async function POST(request){
   if(!sameOrigin(request))return error('Invalid request origin.',403);
   const {s,profile}=await identity(request);
   if(!profile)return error('Sign in with an active client account.',401);
-  if(profile.role!=='client')return error('Only clients can submit KYC documents.',403);
   let form;try{form=await boundedForm(request)}catch(e){return error(e.message==='oversize'?'File must be at most 3 MB.':'Invalid document upload.',e.message==='oversize'?413:400)}
   if(form.getAll('file').length!==1||form.getAll('kind').length!==1)return error('Upload one document at a time.');
   const file=form.get('file'),kind=form.get('kind');
@@ -78,7 +77,6 @@ export async function DELETE(request){
   if(!sameOrigin(request))return error('Invalid request origin.',403);
   const {s,profile}=await identity(request);
   if(!profile)return error('Sign in to continue.',401);
-  if(profile.role!=='client')return error('Client access required.',403);
   const id=new URL(request.url).searchParams.get('document');
   if(!validId(id))return error('Invalid document.');
   const {data:doc,error:lookupErr}=await s.from('aj_kyc_documents').select('id,user_id,status,storage_path').eq('id',id).eq('user_id',profile.id).eq('status','Uploading').maybeSingle();
@@ -94,8 +92,8 @@ export async function GET(request){
   if(!profile)return error('Sign in to continue.',401);
   const url=new URL(request.url),id=url.searchParams.get('document');
   if(!validId(id))return error('Invalid document.');
-  const staff=profile.role==='back_office'||(profile.role==='admin'&&url.searchParams.get('workspace')==='back-office');
-  if(!staff&&profile.role!=='client')return error('Back Office access required.',403);
+  // Without the Back Office flag, every login (staff included) can only read its own documents.
+  const staff=profile.role!=='client'&&url.searchParams.get('workspace')==='back-office';
   if(staff){const {data:permissions,error:permErr}=await s.rpc('aj_my_permissions');if(permErr)throw permErr;if(!Array.isArray(permissions)||!permissions.includes('kyc_review'))return error('KYC review permission required.',403);}
   let lookup=s.from('aj_kyc_documents').select('id,user_id,kind,status,storage_path,mime_type,size_bytes').eq('id',id).neq('status','Uploading');
   if(!staff)lookup=lookup.eq('user_id',profile.id);

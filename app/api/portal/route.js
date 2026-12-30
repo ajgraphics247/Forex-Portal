@@ -24,10 +24,16 @@ const workspaceAllowed=workspace=>workspace==='auto'||Object.hasOwn(workspaceRol
 const resolvedWorkspace=(requested,role)=>{
  const actual=Object.keys(workspaceRoles).find(key=>workspaceRoles[key]===role);
  if(role==='admin'&&requested==='back-office')return 'back-office';
+ // Staff may open their own Client Portal; every query there is limited to their own user ID.
+ if(requested==='client'&&(role==='admin'||role==='back_office'))return 'client';
  return actual&&(requested==='auto'||requested===actual)?actual:null;
 };
 // The administrator may explicitly enter Back Office only after the latest migration is installed.
 async function verifyWorkspaceAccess(s,workspace,profile){
+ if(workspace==='client'&&profile.role!=='client'){
+  const {data,error}=await s.rpc('aj_staff_client_access');
+  if(error||data!==true)throw new SetupError('Apply Supabase migration 0017_staff_client_portal.sql before opening the Client Portal.');
+ }
  if(workspace==='back-office'&&profile.role==='admin'){
   const {data,error}=await s.rpc('aj_back_office_access');
   if(error||data!==true)throw new SetupError('Apply Supabase migration 0004_admin_workspace_switch.sql before switching Admin to Back Office.');
@@ -95,8 +101,8 @@ export async function GET(request){
   }
   if(workspace==='back-office'){
    const has=(...keys)=>keys.some(k=>permissions.includes(k)), clientReaders=['client_view','client_create','account_create','account_review','kyc_review','funding_review','support_manage'];
-   const [users,accounts,requests,tickets,signals,kycDocuments,kycStatuses]=await Promise.all([
-    has(...clientReaders)?listAll(()=>order(s,'aj_profiles').eq('role','client')):[],
+   const [profiles,accounts,requests,tickets,signals,kycDocuments,kycStatuses]=await Promise.all([
+    has(...clientReaders)?listAll(()=>order(s,'aj_profiles')):[],
     has('client_view','account_create','account_review')?listAll(()=>order(s,'aj_accounts')):[],
     has('client_view','funding_review')?listAll(()=>order(s,'aj_requests')):[],
     has('client_view','support_manage')?listAll(()=>order(s,'aj_tickets')):[],
@@ -104,7 +110,7 @@ export async function GET(request){
     has('kyc_review')?listAll(()=>order(s,'aj_kyc_documents').neq('status','Uploading')):[],
     has('client_view','account_review','kyc_review')?listAll(()=>s.rpc('aj_client_kyc_statuses').order('user_id')):[]
    ]);
-   const map=new Map(users.map(u=>[u.id,u]));
+   const users=profiles.filter(u=>u.role==='client'),map=new Map(profiles.map(u=>[u.id,u]));
    const names=rows=>rows.map(r=>({...r,name:map.get(r.user_id)?.name||'Client',email:map.get(r.user_id)?.email||''}));
    return json({...result,signals,backOffice:{users,accounts:names(accounts),requests:names(requests),tickets:names(tickets),kycDocuments:names(kycDocuments),kycStatuses,invitesConfigured:Boolean(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)}});
   }

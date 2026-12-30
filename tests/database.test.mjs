@@ -592,3 +592,17 @@ test('Rejecting a live application or funding request needs a comment the client
  for(const table of ['aj_accounts','aj_requests'])
   assert.equal((await result('select reason from public.'+table+' where user_id=$1',[id]))[0].reason,'Details do not match');
 });
+
+test('Staff can use their own Client Portal but cannot review their own submissions',async()=>{
+ await owner();
+ await pg.exec(await readFile(new URL('../supabase/migrations/0017_staff_client_portal.sql',import.meta.url),'utf8'));
+ await as(admin);
+ await action('account',{label:'Own live',account_type:'live'});
+ await action('request',{kind:'Deposit',amount:'10',method_code:'card',account_type:'demo'});
+ await action('ticket',{subject:'Own',message:'Question'});
+ const account=(await result("select * from public.aj_accounts where user_id=$1 and label='Own live'",[admin]))[0];
+ const request=(await result('select * from public.aj_requests where user_id=$1',[admin]))[0];
+ const ticket=(await result('select * from public.aj_tickets where user_id=$1',[admin]))[0];
+ for(const [name,payload] of [['review-live-account',{id:account.id,status:'Approved'}],['request-status',{id:request.id,status:'Approved'}],['reply',{id:ticket.id,reply:'Done'}]])
+  await assert.rejects(()=>action(name,payload),/Another staff member/);
+});

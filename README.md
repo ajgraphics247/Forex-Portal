@@ -2,6 +2,10 @@
 
 A white-and-blue Forex portal with independent Client, Back Office, and Admin workspaces. There is no public marketing website. Users sign in and register with Supabase Auth, and all portal data is persisted in Supabase PostgreSQL. This replaces the previous local SQLite backend. No real trading or payments are connected. Platform, payment and analytics integrations are saved configuration only. V9 sends transactional emails over SMTP once configured and explicitly enabled.
 
+## Version 10.9 — Client Portal for staff
+
+Run `supabase/migrations/0017_staff_client_portal.sql` once after 0016, then deploy. Back Office and Admin users get a Client Portal button that opens their own client area under the same login. Nobody can review their own submissions, so a second staff member is needed. Client notification emails are not sent for staff accounts. Client preview is no longer listed in the sidebar.
+
 ## Version 10.8 — Rejection comments
 
 Run `supabase/migrations/0016_rejection_reasons.sql` once in the Supabase SQL Editor after 0015, then deploy. Rejecting a live application or funding request now requires a comment, which the client sees under the Rejected status.
