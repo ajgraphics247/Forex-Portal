@@ -1,6 +1,6 @@
 {
   "name": "aj-portal",
-  "version": "10.5.2",
+  "version": "10.5.1",
   "private": true,
   "type": "module",
   "engines": {

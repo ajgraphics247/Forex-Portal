@@ -3,7 +3,7 @@ import {brandedEmail} from '../../lib/brand-emails.mjs';
 import React,{useRef,useState,useEffect} from 'react';
 import {groups,extraEvents,examplesFor,testOnly,fieldFor,accessEvents,directFields,eventFields} from '../../lib/template-fields.mjs';
 import DOMPurify from 'dompurify';
-import {ChevronDown,Search,Send,Braces,X,Save,Plus,Bold,Italic,Underline,List,ListOrdered,Link2,Unlink,AlignLeft,AlignCenter,AlignRight,RemoveFormatting} from 'lucide-react';
+import {Send,Braces,X,Save,Plus,Bold,Italic,Underline,List,ListOrdered,Link2,Unlink,AlignLeft,AlignCenter,AlignRight,RemoveFormatting} from 'lucide-react';
 
 type Row=Record<string,any>;
 type Props={adminEmail:string,busy:boolean,onSave:(data:Row)=>void};
@@ -26,64 +26,25 @@ export function EmailTemplateEditor({templates,busy,onSave,adminEmail}:Props&{te
  const list=[...templates].sort((a,b)=>rank(a.code)-rank(b.code));
  const [selected,select]=useState(''),[draft,setDraft]=useState<Row>();
  const active=list.find(t=>t.code===selected)||draft||list[0];
- const [query,setQuery]=useState('');
- const [open,setOpen]=useState<string|null>(null);
- const [matchOpen,setMatchOpen]=useState<string|null>(null);
- const searchBox=useRef<HTMLInputElement>(null),panel=useRef<HTMLDivElement>(null);
- const prefix=React.useId();
- const term=query.trim().toLowerCase();
- const sections=Object.entries({...groups,'Custom templates':[] as string[]}).map(([name,keys],index)=>{
-  const rows=list.filter(t=>(keys.length?keys.includes(t.code):!order.includes(t.code))&&
-   (!term||[name,t.title,t.subject].some(value=>String(value||'').toLowerCase().includes(term))));
-  return {name,rows,id:prefix+'-'+index};
- }).filter(section=>section.rows.length);
- const current=sections.find(section=>section.rows.includes(active));
- const expanded=term?(matchOpen??sections[0]?.name):(open??current?.name??sections[0]?.name);
- useEffect(()=>{
-  const listPanel=panel.current;
-  const heading=listPanel?.querySelector<HTMLElement>('.mail-category[aria-expanded="true"]');
-  if(!listPanel||!heading)return;
-  const top=heading.getBoundingClientRect().top-listPanel.getBoundingClientRect().top;
-  const height=heading.closest('section')?.getBoundingClientRect().height??0;
-  if(top<0||top+height>listPanel.clientHeight)listPanel.scrollTop+=top-2;
- },[expanded,term,templates]);
- const count=sections.reduce((total,section)=>total+section.rows.length,0);
- function search(value:string){
-  setQuery(value);setMatchOpen(null);
-  if(panel.current)panel.current.scrollTop=0;
- }
- function toggle(name:string){
-  (term?setMatchOpen:setOpen)(expanded===name?'':name);
- }
  function add(){
   const code='custom_'+crypto.randomUUID();
-  search('');setOpen('Custom templates');
   setDraft({code,title:'',enabled:false,event_code:'',subject:'',body:'',is_html:true,create:true});select(code);
  }
  return <div className="settings-split mail-layout">
   <nav className="settings-list mail-list" aria-label="Email templates">
-   <div className="mail-search">
-    <Search size={16} aria-hidden="true"/>
-    <input type="search" ref={searchBox} aria-label="Search email templates" placeholder="Search templates…" value={query}
-     onChange={e=>search(e.target.value)} onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();search('')}}}/>
-    {query&&<button type="button" aria-label="Clear template search" onClick={()=>{search('');searchBox.current?.focus()}}><X size={15}/></button>}
-   </div>
    <button type="button" className="mail-add" disabled={busy||active?.create} onClick={add}><Plus size={17}/>Add new template</button>
-   {term&&<div className="mail-count" role="status">{count?count+' matching template'+(count===1?'':'s'):'No matching templates. Try another search.'}</div>}
-   <div className="mail-sections" ref={panel}>
-   {sections.map(({name,rows,id})=><section key={name}>
-    <h4><button type="button" className="mail-category" aria-expanded={expanded===name} aria-controls={id} onClick={()=>toggle(name)}>
-     <span>{name}</span><strong aria-hidden="true">{rows.length}</strong><ChevronDown size={16} aria-hidden="true"/>
-    </button></h4>
-    <div id={id} hidden={expanded!==name}>
-     {rows.map(t=><button key={t.code} type="button" disabled={busy} aria-current={active===t?'true':undefined} className={active===t?'selected-template':''} onClick={()=>{select(t.code);setOpen(name);setDraft(undefined)}}>
+   <div className="mail-sections">
+   {Object.entries({...groups,'Custom templates':[] as string[]}).map(([name,keys])=>{
+    const rows=list.filter(t=>keys.length?keys.includes(t.code):!order.includes(t.code));
+    return rows.length?<section key={name}><h4>{name}</h4>
+     {rows.map(t=><button key={t.code} type="button" disabled={busy} aria-current={active===t?'true':undefined} className={active===t?'selected-template':''} onClick={()=>{select(t.code);setDraft(undefined)}}>
       <b>{t.title}</b><small className={t.enabled?'template-enabled':''}>{testOnly(t.code)?'Test only':t.enabled?'Enabled':'Disabled'}</small>
      </button>)}
-    </div>
-   </section>)}
+    </section>:null
+   })}
    </div>
   </nav>
-  {active&&<TemplateForm adminEmail={adminEmail} key={active.code+'-'+active.updated} template={active} busy={busy} onSave={onSave} cancel={()=>{setDraft(undefined);select('');setOpen(null)}}/>}
+  {active&&<TemplateForm adminEmail={adminEmail} key={active.code+'-'+active.updated} template={active} busy={busy} onSave={onSave} cancel={()=>{setDraft(undefined);select('')}}/>}
  </div>
 }
 const tools=[
