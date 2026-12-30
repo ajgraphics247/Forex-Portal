@@ -16,7 +16,7 @@ const emailOf=v=>text(v,254).toLowerCase();
 const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const validPassword=v=>typeof v==='string'&&v.length>=12&&v.length<=128;
 const workspaceRoles={client:'client','back-office':'back_office',admin:'admin'};
-const workspaceActions={client:new Set(['profile','account','request','ticket']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client']),admin:new Set(['profile','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry'])};
+const workspaceActions={client:new Set(['profile','account','request','ticket']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client']),admin:new Set(['profile','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','payment-methods','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry'])};
 // Default to the role returned by the verified database profile; explicit legacy requests still enforce exact role.
 const capabilityForAction={'request-status':'funding_review','review-live-account':'account_review','review-kyc':'kyc_review','reply':'support_manage','signal':'signals_manage','delete-signal':'signals_manage','staff-create-account':'account_create','invite-client':'client_create'};
 const workspaceOf=request=>new URL(request.url).searchParams.get('workspace')||'auto';
@@ -50,7 +50,7 @@ async function getPermissions(s){
 }
 const typedColumns={
  aj_accounts:'id,user_id,label,currency,balance,created,account_type,status',
- aj_requests:'id,user_id,kind,amount,status,created,account_type',
+ aj_requests:'id,user_id,kind,amount,status,created,account_type,method_code',
  aj_tickets:'id,user_id,subject,message,reply,status,created,account_type',
  aj_kyc_documents:'id,user_id,kind,status,mime_type,size_bytes,reason,reviewed_at,created'
 };
@@ -82,6 +82,7 @@ export async function GET(request){
   await verifyWorkspaceAccess(s,workspace,profile);
   if(workspace==='back-office'&&!permissions.length)return wrongWorkspace();
   const result={identity:{email:profile.email,name:profile.name},profile,workspace,permissions};
+  result.paymentMethods=await query(s.from('aj_payment_methods').select('*').order('position'));
   if(workspace==='client'){
    const [accounts,requests,tickets,signals,kycDocuments]=await Promise.all([
     listAll(()=>order(s,'aj_accounts').eq('user_id',profile.id)),
@@ -234,6 +235,11 @@ export async function POST(request){
    const issue=await saveSmtp(data,profile.id);
    if(issue)return json({error:issue},400);
    return json({ok:true,message:'Mail server settings saved.'});
+  }
+  if(action==='payment-methods'){
+   const {error}=await s.rpc('aj_save_methods',{p:data.methods});
+   if(error)return json({error:error.code==='P0001'?error.message:'Unable to save payment methods.'},400);
+   return json({ok:true});
   }
   if(action==='template-category'){
    if(!['create','move'].includes(data.operation))return json({error:'Unsupported category operation.'},400);

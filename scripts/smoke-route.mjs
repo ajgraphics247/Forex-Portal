@@ -56,6 +56,7 @@ const mock=createServer(async(req,r)=>{
   if(u.pathname==='/rest/v1/rpc/aj_client_kyc_statuses')return res(r,[{user_id:uid,status:'Pending'}]);
   if(u.pathname==='/rest/v1/rpc/aj_complete_invite'){profile.invite_pending=false;return res(r,null);}
   if(u.pathname==='/rest/v1/aj_staff_permissions')return res(r,[]);
+  if(u.pathname==='/rest/v1/aj_payment_methods')return res(r,[]);
   if(u.pathname==='/rest/v1/aj_integrations')return res(r,[{category:'mail',provider:'',settings:{}}]);
   if(u.pathname==='/rest/v1/aj_template_categories')return res(r,[{id:uid,name:'Account'}]);
   if(u.pathname==='/rest/v1/rpc/aj_manage_template_category')return res(r,null);

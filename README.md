@@ -2,6 +2,14 @@
 
 A white-and-blue Forex portal with independent Client, Back Office, and Admin workspaces. There is no public marketing website. Users sign in and register with Supabase Auth, and all portal data is persisted in Supabase PostgreSQL. This replaces the previous local SQLite backend. No real trading or payments are connected. Platform, payment and analytics integrations are saved configuration only. V9 sends transactional emails over SMTP once configured and explicitly enabled.
 
+## Version 10.7 — Funding methods, free SMTP preset and page restore
+
+If migrations through 0014 are installed, run only `supabase/migrations/0015_payment_methods.sql` once in the Supabase SQL Editor, then deploy this release. For earlier versions, install missing migrations in numeric order first. Reload any open portal tabs. Old requests retain their original data with a blank method.
+
+- Admin → Payment integration lets you enable deposits and withdrawals independently for bank transfer, Visa / Mastercard, Skrill, Neteller and USDT (TRC20). Save methods separately from provider settings. The Wallet offers enabled choices only. Demo requests are simulated. Live inquiries still require an approved account and KYC. No gateway, card data collection or funds transfer is enabled.
+- Admin → Mail server → Brevo — Free plan selects smtp-relay.brevo.com and port 587 with STARTTLS. Use your own verified sender, Brevo SMTP login and SMTP key. For a new setup, save, test, then enable automatic delivery. Existing SMTP settings stay in place until saved. The free plan allows up to 300 emails per day across your Brevo account. See the mail setup section for server environment variables.
+- Refresh restores the authorized workspace, navigation page and client mode in the same browser tab. Signing out clears that selection. Form drafts, dialogs and unsaved settings are discarded on refresh.
+
 ## Version 10.6 — Email template categories
 
 On V10.5 or V10.5.2 with 0013 installed, back up the database and run only `supabase/migrations/0014_template_categories.sql` once in Supabase SQL Editor. Then deploy the updated project. Earlier databases require the missing numbered migrations in order.
@@ -152,7 +160,7 @@ There is one sign-in page and one portal URL for all roles. There is no Admin bu
 
 1. Sign in at https://supabase.com/dashboard and create a dedicated project for AJ Portal.
 2. Open **SQL Editor → New query**.
-3. Open the included file `supabase/migrations/0001_aj_portal.sql`. Copy its complete contents into the editor and click **Run** once. Next run `supabase/migrations/0002_separate_workspaces.sql`, then `supabase/migrations/0003_live_accounts.sql`, then `supabase/migrations/0004_admin_workspace_switch.sql`, then `supabase/migrations/0005_kyc_verification.sql`, then `supabase/migrations/0006_staff_permissions_and_settings.sql`, then `supabase/migrations/0007_smtp_delivery.sql`, then `supabase/migrations/0008_email_editor.sql`, then `supabase/migrations/0009_admin_smtp.sql`, then `supabase/migrations/0010_auth_mail.sql`, then `supabase/migrations/0011_message_templates.sql`, then `supabase/migrations/0012_template_library.sql`, then `supabase/migrations/0013_branded_emails.sql`, then `supabase/migrations/0014_template_categories.sql`, each once in a new SQL query.
+3. Open the included file `supabase/migrations/0001_aj_portal.sql`. Copy its complete contents into the editor and click **Run** once. Next run `supabase/migrations/0002_separate_workspaces.sql`, then `supabase/migrations/0003_live_accounts.sql`, then `supabase/migrations/0004_admin_workspace_switch.sql`, then `supabase/migrations/0005_kyc_verification.sql`, then `supabase/migrations/0006_staff_permissions_and_settings.sql`, then `supabase/migrations/0007_smtp_delivery.sql`, then `supabase/migrations/0008_email_editor.sql`, then `supabase/migrations/0009_admin_smtp.sql`, then `supabase/migrations/0010_auth_mail.sql`, then `supabase/migrations/0011_message_templates.sql`, then `supabase/migrations/0012_template_library.sql`, then `supabase/migrations/0013_branded_emails.sql`, then `supabase/migrations/0014_template_categories.sql`, then `supabase/migrations/0015_payment_methods.sql`, each once in a new SQL query.
 4. In the project's **Connect** dialog or **Settings → API Keys**, copy the Project URL and **publishable** key (or the legacy anon key). Do not use secret or service_role keys. Ordinary sign-in and portal operations use the publishable key; only the optional staff client invitation endpoint requires a separate server-only secret key (see section 9).
 5. Under Authentication, enable email/password sign-ups and email confirmation. Supabase Auth creates each ordinary client profile automatically through the included database trigger.
 

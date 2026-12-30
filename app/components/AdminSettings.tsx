@@ -40,6 +40,8 @@ export function SmtpSettings({status:s={},busy,onSave,onTest,onProcess}:{status?
  const initial={host:String(s.host||''),port:Number(s.port||587),fromName:String(s.fromName||'AJ Portal'),fromEmail:String(s.fromEmail||''),user:'',password:'',enabled:Boolean(s.enabled)};
  const [form,set]=useState(initial);
  const changed=JSON.stringify(form)!==JSON.stringify(initial);
+ const brevoHost='smtp-relay.brevo.com';
+ const brevo=form.host===brevoHost&&form.port===587;
  const loginRequired=!s.hasLogin||form.host!==initial.host||form.port!==initial.port||!!form.user||!!form.password;
  const field=(key:'host'|'fromName'|'fromEmail'|'user'|'password',label:string,placeholder:string,maxLength:number)=>
   <label>{label}<input type={key==='password'?'password':key==='fromEmail'?'email':'text'} value={form[key]} maxLength={maxLength} placeholder={placeholder}
@@ -49,12 +51,17 @@ export function SmtpSettings({status:s={},busy,onSave,onTest,onProcess}:{status?
   <div className="integration-state"><Server size={25}/><div><b>{s.ready?(s.enabled?'Automatic delivery enabled':'SMTP configured — delivery paused'):'Set up your mail server'}</b>
    <p>{s.problem||'One connection for email verification, password resets, invitations and client notifications.'}</p></div></div>
   <fieldset disabled={busy||!s.editable} style={{border:0,padding:0,minWidth:0,margin:0}} className="settings-fields">
+   <label style={{gridColumn:'1/-1'}}>SMTP provider<select value={brevo?'brevo':'custom'} onChange={e=>set({...form,host:e.target.value==='brevo'?brevoHost:(initial.host===brevoHost?'':initial.host),port:e.target.value==='brevo'?587:initial.port,user:'',password:''})}>
+    <option value="custom">Custom SMTP</option><option value="brevo">Brevo — Free plan</option>
+   </select></label>
+   {brevo&&<div className="integration-state" style={{gridColumn:'1/-1'}}><div><b>Brevo Free · Up to 300 emails per day</b>
+    <p><a href="https://www.brevo.com/" target="_blank" rel="noreferrer"><u>Create an account</u></a> and verify your sender. Copy your <a href="https://app.brevo.com/settings/keys/smtp" target="_blank" rel="noreferrer"><u>SMTP login and SMTP key</u></a> from Brevo. Save and test before enabling automatic delivery.</p></div></div>}
    {field('host','SMTP host','smtp.example.com',253)}
    <label>Port and encryption<select value={form.port} onChange={e=>set({...form,port:Number(e.target.value)})}><option value={587}>587 — STARTTLS</option><option value={465}>465 — TLS</option></select></label>
    {field('fromName','Sender name','AJ Portal',100)}
    {field('fromEmail','Sender email','support@example.com',254)}
-   {field('user','SMTP username',loginRequired?'Provider username':'Saved username',320)}
-   {field('password','SMTP password',loginRequired?'Password or app password':'••••••••••••',1024)}
+   {field('user',brevo?'Brevo SMTP login':'SMTP username',loginRequired?'Provider username':'Saved username',320)}
+   {field('password',brevo?'Brevo SMTP key':'SMTP password',loginRequired?(brevo?'Enter your SMTP key':'Password or app password'):'••••••••••••',1024)}
   </fieldset>
   {s.hasLogin&&<small className="muted">{loginRequired?'Enter both login fields to change the connection.':'Leave both login fields blank to keep your saved credentials.'}</small>}
   <label className="settings-check" style={{alignSelf:'flex-start'}}><input type="checkbox" checked={form.enabled} disabled={busy||!s.editable} onChange={e=>set({...form,enabled:e.target.checked})}/>Automatic delivery (including account access emails)</label>
@@ -64,5 +71,24 @@ export function SmtpSettings({status:s={},busy,onSave,onTest,onProcess}:{status?
    <button type="button" className="btn outline" disabled={busy||changed||!s.ready||!s.enabled} onClick={onProcess}>Process queued emails</button>
   </div>
   <p className="muted">{changed?'Save your changes before testing.':'Tests go to your verified administrator email.'} Recovery scheduler {s.cronConfigured?'configured':'requires CRON_SECRET'}.</p>
+ </form>
+}
+
+export function PaymentMethods({methods,busy,onSave}:{methods:Row[],busy:boolean,onSave:(v:Row)=>void}){
+ const [rows,setRows]=useState(methods);
+ const directions=['deposit_enabled','withdrawal_enabled'];
+ return <form className="settings-form" style={{maxWidth:850,marginBottom:28}} onSubmit={e=>{
+  e.preventDefault();
+  onSave(Object.fromEntries(rows.map(m=>[m.code,{deposit_enabled:m.deposit_enabled,withdrawal_enabled:m.withdrawal_enabled}])));
+ }}>
+  <h3 style={{margin:0}}>Deposit and withdrawal methods</h3>
+  <div className="funding-options">
+   <div><span>Method</span><span>Deposit</span><span>Withdrawal</span></div>
+   {rows.map(m=><div key={m.code}><span>{m.label}</span>{directions.map((key,i)=>
+    <input key={key} type="checkbox" aria-label={m.label+(i?' withdrawal':' deposit')} disabled={busy} checked={m[key]}
+     onChange={()=>setRows(rows.map(r=>r===m?{...m,[key]:!m[key]}:r))}/>
+   )}</div>)}
+  </div>
+  <button className="btn blue" disabled={busy||JSON.stringify(rows)===JSON.stringify(methods)}><Save size={17}/>Save methods</button>
  </form>
 }

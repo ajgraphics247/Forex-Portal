@@ -551,3 +551,24 @@ test('Admin template categories preserve templates, events and messages',async()
  await result('select public.aj_create_categorized_template($1::jsonb)',[JSON.stringify({code,create:true,category_id:orig[1].id,event_code:'welcome',title:'Test custom welcome',subject:'Hello',body:'<p>Hi</p>',enabled:false})]);
  assert.equal(await find(code),orig[1].id);
 });
+
+test('Funding methods are admin controlled and checked by direction on each request',async()=>{
+ await owner();
+ await pg.exec(await readFile(new URL('../supabase/migrations/0015_payment_methods.sql',import.meta.url),'utf8'));
+ const id=crypto.randomUUID();
+ await addUser(id,'methods@example.com','Test Client');
+ await as(id);
+ const methods=await result('select * from public.aj_payment_methods order by position');
+ assert.equal(methods.length,5);
+ assert.ok(methods.every(m=>m.deposit_enabled&&m.withdrawal_enabled));
+ const settings=Object.fromEntries(methods.map(m=>[m.code,m]));
+ settings.bank.deposit_enabled=false;
+ const save=()=>result('select public.aj_save_methods($1::jsonb)',[JSON.stringify(settings)]);
+ await assert.rejects(save,/Administrator/);
+ await as(admin);await save();
+ await as(id);
+ const fund=(method_code,kind='Deposit')=>action('request',{kind,amount:'10',method_code,account_type:'demo'});
+ for(const code of [undefined,'other','bank'])await assert.rejects(()=>fund(code),/available funding method/);
+ await fund('bank','Withdrawal');await fund('card');
+ assert.deepEqual((await result('select method_code from public.aj_requests where user_id=$1 order by method_code',[id])).map(r=>r.method_code),['bank','card']);
+});
