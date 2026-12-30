@@ -11,6 +11,8 @@ const profile={id:uid,email:user.email,name:'Test Client',country:'Pakistan',rol
 const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
 const jwt=b64({alg:'HS256',typ:'JWT'})+'.'+b64({sub:uid,exp:Math.floor(Date.now()/1000)+3600,aud:'authenticated',role:'authenticated'})+'.mock_signature';
 const accounts=[],documents=[],files=new Map();let switchMigration=true;
+const noticeId='00000000-0000-4000-8000-000000000083';
+let notificationRows=[{id:noticeId,event_type:'demo_deposit_approved',title:'Demo deposit approved',message:'Your virtual deposit has been approved.',read_at:null,created:'2026-12-30T00:00:00Z'}];
 const allPermissions=['client_view','client_create','account_create','account_review','kyc_review','funding_review','support_manage','signals_manage'];
 let staffPermissions=[...allPermissions],inviteCalls=0;
 const allSections=['user_management','staff_access','email_templates','email_outbox','platform','mail_server','payments','analytics','audit_log'];
@@ -58,6 +60,8 @@ const mock=createServer(async(req,r)=>{
   if(u.pathname==='/rest/v1/rpc/aj_my_admin_sections')return res(r,adminAccess);
   if(u.pathname==='/rest/v1/aj_admin_limits')return res(r,[]);
   if(u.pathname==='/rest/v1/rpc/aj_set_admin_access'){adminGrant=body;return res(r,null);}
+  if(u.pathname==='/rest/v1/rpc/aj_my_client_updates')return res(r,{demoBalance:5000000+accounts.filter(a=>a.user_id===uid&&a.account_type==='demo').reduce((sum,a)=>sum+a.balance,0),unreadCount:notificationRows.filter(n=>!n.read_at).length,notifications:notificationRows});
+  if(u.pathname==='/rest/v1/rpc/aj_mark_notifications_read'){notificationRows=notificationRows.map(n=>body.p_all||n.id===body.p_id?{...n,read_at:new Date().toISOString()}:n);return res(r,null);}
   if(u.pathname==='/rest/v1/rpc/aj_my_permissions')return res(r,profile.role==='admin'?allPermissions:profile.role==='back_office'?staffPermissions:[]);
   if(u.pathname==='/rest/v1/rpc/aj_client_kyc_statuses')return res(r,[{user_id:uid,status:'Pending'}]);
   if(u.pathname==='/rest/v1/rpc/aj_complete_invite'){profile.invite_pending=false;return res(r,null);}
@@ -144,6 +148,11 @@ try{
  const login=await call('POST',{action:'login',email:user.email,password:'Fake-test-1234!'},'auto');
  assert.equal(login.status,200,JSON.stringify(login.data));assert.ok(login.headers.getSetCookie().some(c=>c.toLowerCase().includes('httponly')),'Session must use HttpOnly cookies');
  const signed=await call('GET',undefined,'auto');assert.equal(signed.status,200,JSON.stringify(signed.data));assert.equal(signed.data.profile.role,'client');assert.equal(signed.data.admin,undefined);
+ assert.equal(signed.data.notifications[0].id,noticeId);assert.equal(signed.data.unreadCount,1);assert.equal(signed.data.demoBalance,5000000);
+ assert.equal((await call('POST',{action:'notifications-read',id:'invalid'},'auto')).status,400);
+ assert.equal((await call('POST',{action:'notifications-read',id:noticeId},'auto')).status,200);
+ assert.equal((await call('GET',undefined,'auto')).data.unreadCount,0);
+
  assert.equal((await upload('not a pdf')).status,415);
  assert.equal((await upload('%PDF-1.4','application/pdf','false')).status,400);
  const submitted=await upload();assert.equal(submitted.status,201,await submitted.text());
@@ -151,7 +160,7 @@ try{
  const fetched=await fetch(base+'/api/kyc?document='+docId,{headers:authHeaders()});assert.equal(fetched.status,200);assert.ok(fetched.headers.get('content-disposition').startsWith('attachment;'));assert.ok(fetched.headers.get('cache-control').includes('no-store'));assert.ok((await fetched.text()).startsWith('%PDF-'));
  assert.equal((await call('POST',{action:'review-kyc',id:docId,status:'Approved'},'auto')).status,403);
  const created=await call('POST',{action:'account',label:'Practice'});assert.equal(created.status,200,JSON.stringify(created.data));
- const detail=await call('GET');assert.equal(detail.data.accounts[0].balance,1000000);
+ const detail=await call('GET');assert.equal(detail.data.accounts[0].balance,1000000);assert.equal(detail.data.demoBalance,6000000);
  const createdLive=await call('POST',{action:'account',label:'Live application',account_type:'live'});assert.equal(createdLive.status,200);
  const both=await call('GET');assert.equal(both.data.accounts.length,2);assert.equal(both.data.accounts.find(a=>a.account_type==='live').balance,0);
  assert.equal((await call('POST',{action:'review-live-account',status:'Reviewed'})).status,403);
@@ -166,7 +175,7 @@ try{
  await call('POST',{action:'logout'},'auto');
  profile.role='back_office';
  const staffLogin=await call('POST',{action:'login',email:user.email,password:'Fake-test-1234!'},'auto');assert.equal(staffLogin.status,200);
- const staffAuto=await call('GET',undefined,'auto');assert.equal(staffAuto.data.profile.role,'back_office');assert.ok(staffAuto.data.backOffice);assert.equal(staffAuto.data.admin,undefined);assert.equal(staffAuto.data.backOffice.kycDocuments.length,1);assert.equal((await call('GET',undefined,'client')).data.workspace,'client');assert.equal((await call('POST',{action:'review-kyc',id:docId,status:'Approved'},'auto')).status,200);
+ const staffAuto=await call('GET',undefined,'auto');assert.equal(staffAuto.data.profile.role,'back_office');assert.ok(staffAuto.data.backOffice);assert.equal(staffAuto.data.admin,undefined);assert.equal(staffAuto.data.notifications,undefined);assert.equal((await call('POST',{action:'notifications-read',all:true},'auto')).status,403);assert.equal(staffAuto.data.backOffice.kycDocuments.length,1);assert.equal((await call('GET',undefined,'client')).data.workspace,'client');assert.equal((await call('POST',{action:'review-kyc',id:docId,status:'Approved'},'auto')).status,200);
  assert.equal((await call('POST',{action:'user-role',role:'admin'},'auto')).status,403);
  assert.equal((await call('POST',{action:'review-live-account'},'auto')).status,200);
  assert.equal((await call('GET')).data.workspace,'client');
@@ -193,7 +202,7 @@ try{
  await call('POST',{action:'logout'},'auto');
  profile.role='admin';
  const ownerLogin=await call('POST',{action:'login',email:user.email,password:'Fake-test-1234!'},'auto');assert.equal(ownerLogin.status,200);
- const ownerAuto=await call('GET',undefined,'auto');assert.equal(ownerAuto.data.profile.role,'admin');assert.equal(ownerAuto.data.workspace,'admin');assert.ok(ownerAuto.data.admin);assert.equal(ownerAuto.data.backOffice,undefined);assert.equal(ownerAuto.data.accounts,undefined);assert.equal(ownerAuto.data.kycDocuments,undefined);assert.equal(ownerAuto.data.admin.templates.length,1);assert.equal(ownerAuto.data.admin.integrations.length,1);assert.equal((await call('POST',{action:'save-email-template',code:'welcome',body:'<p>Hello</p>'},'auto')).status,200);assert.equal((await call('POST',{action:'save-integration',category:'platform'},'auto')).status,200);assert.equal((await call('POST',{action:'save-integration',category:'mail'},'auto')).status,403);assert.equal(ownerAuto.data.admin.smtp.ready,true);assert.equal(ownerAuto.data.admin.smtp.password,undefined);assert.equal((await call('POST',{action:'smtp-process'},'auto')).status,200);assert.equal((await fetch(base+'/api/kyc?document='+docId,{headers:authHeaders()})).status,200);
+ const ownerAuto=await call('GET',undefined,'auto');assert.equal(ownerAuto.data.profile.role,'admin');assert.equal(ownerAuto.data.workspace,'admin');assert.ok(ownerAuto.data.admin);assert.equal(ownerAuto.data.backOffice,undefined);assert.equal(ownerAuto.data.notifications,undefined);assert.equal((await call('POST',{action:'notifications-read',all:true},'auto')).status,403);assert.equal(ownerAuto.data.accounts,undefined);assert.equal(ownerAuto.data.kycDocuments,undefined);assert.equal(ownerAuto.data.admin.templates.length,1);assert.equal(ownerAuto.data.admin.integrations.length,1);assert.equal((await call('POST',{action:'save-email-template',code:'welcome',body:'<p>Hello</p>'},'auto')).status,200);assert.equal((await call('POST',{action:'save-integration',category:'platform'},'auto')).status,200);assert.equal((await call('POST',{action:'save-integration',category:'mail'},'auto')).status,403);assert.equal(ownerAuto.data.admin.smtp.ready,true);assert.equal(ownerAuto.data.admin.smtp.password,undefined);assert.equal((await call('POST',{action:'smtp-process'},'auto')).status,200);assert.equal((await fetch(base+'/api/kyc?document='+docId,{headers:authHeaders()})).status,200);
  assert.equal(ownerAuto.data.admin.categories[0].name,'Account');
  const grant={action:'admin-access',id:invitedId,sections:['email_templates'],permissions:['kyc_review']};
  assert.equal((await call('POST',grant,'auto')).status,200);

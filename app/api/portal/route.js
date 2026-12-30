@@ -16,7 +16,7 @@ const emailOf=v=>text(v,254).toLowerCase();
 const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const validPassword=v=>typeof v==='string'&&v.length>=12&&v.length<=128;
 const workspaceRoles={client:'client','back-office':'back_office',admin:'admin'};
-const workspaceActions={client:new Set(['profile','account','request','ticket']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client']),admin:new Set(['profile','admin-access','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','payment-methods','payment-method-add','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry'])};
+const workspaceActions={client:new Set(['profile','account','request','ticket','notifications-read']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client']),admin:new Set(['profile','admin-access','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','payment-methods','payment-method-add','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry'])};
 // Default to the role returned by the verified database profile; explicit legacy requests still enforce exact role.
 const capabilityForAction={'request-status':'funding_review','review-live-account':'account_review','review-kyc':'kyc_review','reply':'support_manage','signal':'signals_manage','delete-signal':'signals_manage','staff-create-account':'account_create','invite-client':'client_create'};
 const workspaceOf=request=>new URL(request.url).searchParams.get('workspace')||'auto';
@@ -97,14 +97,19 @@ export async function GET(request){
   const result={identity:{email:profile.email,name:profile.name},profile,workspace,permissions};
   result.paymentMethods=await query(s.from('aj_payment_methods').select('*').order('position'));
   if(workspace==='client'){
-   const [accounts,requests,tickets,signals,kycDocuments]=await Promise.all([
+   const [accounts,requests,tickets,signals,kycDocuments,updates]=await Promise.all([
     listAll(()=>order(s,'aj_accounts').eq('user_id',profile.id)),
     listAll(()=>order(s,'aj_requests').eq('user_id',profile.id)),
     listAll(()=>order(s,'aj_tickets').eq('user_id',profile.id)),
     query(order(s,'aj_signals').limit(100)),
-    listAll(()=>order(s,'aj_kyc_documents').eq('user_id',profile.id))
+    listAll(()=>order(s,'aj_kyc_documents').eq('user_id',profile.id)),
+    (async()=>{
+     const {data,error}=await s.rpc('aj_my_client_updates');
+     if(error||!Array.isArray(data?.notifications)||!Number.isSafeInteger(data?.demoBalance)||!Number.isSafeInteger(data?.unreadCount))throw new SetupError('Apply Supabase migration 0022_client_notifications_and_demo_wallet.sql.');
+     return data;
+    })()
    ]);
-   return json({...result,accounts,requests,tickets,signals,kycDocuments});
+   return json({...result,accounts,requests,tickets,signals,kycDocuments,demoBalance:updates.demoBalance,notifications:updates.notifications,unreadCount:updates.unreadCount});
   }
   if(workspace==='back-office'){
    const has=(...keys)=>keys.some(k=>permissions.includes(k)), clientReaders=['client_view','client_create','account_create','account_review','kyc_review','funding_review','support_manage'];
@@ -250,6 +255,14 @@ export async function POST(request){
    const access=await getAdminAccess(s);
    const needed=action==='save-integration'?[data.category]:adminSections[action];
    if(action==='admin-access'?!access.full:!needed?.some(k=>access.sections.includes(k)))return json({error:'Your Admin access does not include this section.'},403);
+  }
+  if(action==='notifications-read'){
+   const all=data.all===true;
+   const id=typeof data.id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.id)?data.id:null;
+   if((all&&data.id!=null)||(!all&&!id))return json({error:'Choose a notification or mark all as read.'},400);
+   const {error}=await s.rpc('aj_mark_notifications_read',{p_id:id,p_all:all});
+   if(error){if(error.code==='P0001')return json({error:error.message},400);throw error;}
+   return json({ok:true});
   }
   if(action==='admin-access'){
    const list=v=>Array.isArray(v)&&v.every(x=>typeof x==='string')?v:null;
