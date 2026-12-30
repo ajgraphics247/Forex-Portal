@@ -2,6 +2,10 @@
 
 A white-and-blue Forex portal with independent Client, Back Office, and Admin workspaces. There is no public marketing website. Users sign in and register with Supabase Auth, and all portal data is persisted in Supabase PostgreSQL. This replaces the previous local SQLite backend. No real trading or payments are connected. Platform, payment and analytics integrations are saved configuration only. V9 sends transactional emails over SMTP once configured and explicitly enabled.
 
+## Version 10.8 — Rejection comments
+
+Run `supabase/migrations/0016_rejection_reasons.sql` once in the Supabase SQL Editor after 0015, then deploy. Rejecting a live application or funding request now requires a comment, which the client sees under the Rejected status.
+
 ## Version 10.7 — Funding methods, free SMTP preset and page restore
 
 If migrations through 0014 are installed, run only `supabase/migrations/0015_payment_methods.sql` once in the Supabase SQL Editor, then deploy this release. For earlier versions, install missing migrations in numeric order first. Reload any open portal tabs. Old requests retain their original data with a blank method.

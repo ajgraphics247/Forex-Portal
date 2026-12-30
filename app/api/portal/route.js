@@ -49,8 +49,8 @@ async function getPermissions(s){
  return perms;
 }
 const typedColumns={
- aj_accounts:'id,user_id,label,currency,balance,created,account_type,status',
- aj_requests:'id,user_id,kind,amount,status,created,account_type,method_code',
+ aj_accounts:'id,user_id,label,currency,balance,created,account_type,status,reason',
+ aj_requests:'id,user_id,kind,amount,status,created,account_type,method_code,reason',
  aj_tickets:'id,user_id,subject,message,reply,status,created,account_type',
  aj_kyc_documents:'id,user_id,kind,status,mime_type,size_bytes,reason,reviewed_at,created'
 };

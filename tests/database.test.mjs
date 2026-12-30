@@ -572,3 +572,23 @@ test('Funding methods are admin controlled and checked by direction on each requ
  await fund('bank','Withdrawal');await fund('card');
  assert.deepEqual((await result('select method_code from public.aj_requests where user_id=$1 order by method_code',[id])).map(r=>r.method_code),['bank','card']);
 });
+
+test('Rejecting a live application or funding request needs a comment the client can read',async()=>{
+ await owner();
+ await pg.exec(await readFile(new URL('../supabase/migrations/0016_rejection_reasons.sql',import.meta.url),'utf8'));
+ const id=crypto.randomUUID();
+ await addUser(id,'reasons@example.com','Reason Client');
+ await as(id);
+ await action('account',{label:'Live',account_type:'live'});
+ await action('request',{kind:'Deposit',amount:'10',method_code:'card',account_type:'demo'});
+ const account=(await result('select * from public.aj_accounts where user_id=$1',[id]))[0];
+ const request=(await result('select * from public.aj_requests where user_id=$1',[id]))[0];
+ await as(admin);
+ for(const [name,target] of [['review-live-account',account.id],['request-status',request.id]]){
+  for(const reason of [undefined,'   ','x'.repeat(501)])await assert.rejects(()=>action(name,{id:target,status:'Rejected',reason}),/rejection reason/);
+  await action(name,{id:target,status:'Rejected',reason:' Details do not match '});
+ }
+ await as(id);
+ for(const table of ['aj_accounts','aj_requests'])
+  assert.equal((await result('select reason from public.'+table+' where user_id=$1',[id]))[0].reason,'Details do not match');
+});
