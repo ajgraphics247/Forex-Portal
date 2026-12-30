@@ -2,6 +2,16 @@
 
 A white-and-blue Forex portal with independent Client, Back Office, and Admin workspaces. There is no public marketing website. Users sign in and register with Supabase Auth, and all portal data is persisted in Supabase PostgreSQL. This replaces the previous local SQLite backend. No real trading or payments are connected. Platform, payment and analytics integrations are saved configuration only. V9 sends transactional emails over SMTP once configured and explicitly enabled.
 
+## Version 10.0.0 — Email templates
+
+For V9 databases with migration 0007 installed, back up the database and run only `supabase/migrations/0008_email_editor.sql` once in Supabase SQL Editor. Deploy this project with its updated package-lock.json. Keep existing Supabase and SMTP settings. Older databases require the missing numbered migrations in order.
+
+In Admin → Email templates, choose an existing template or Add new template. Choose the event and enter a unique name for a custom template. New templates start disabled. Each enabled template sends its own message for that event. Disable the original if the new message replaces it. Disabling a template also prevents pending messages for that template from sending. Changing its event only affects future queue entries.
+
+Visual supports formatting, colors, lists, alignment and links on selected text. Code accepts HTML fragments with inline CSS up to 60,000 characters. Use absolute HTTPS image URLs. Scripts, unsupported markup and unsafe styles are filtered. Remote images are blocked in the editor and preview. SMTP sends HTML plus a text alternative. Existing plain-text templates remain plain text until edited and saved. Existing queued bodies retain their original format.
+
+Click a variable to insert it at the cursor in the subject or message. The sample preview uses illustrative data. Dates and times use UTC at queue creation. Account name and type apply only to account events. First name uses the first word and last name uses the remaining words. Verify a test client's message in Email outbox before enabling additional templates for production.
+
 ## V9 — automatic SMTP delivery (upgrade from V8/V7)
 
 1. Back up the existing database. In Supabase SQL Editor run only `supabase/migrations/0007_smtp_delivery.sql` if migration 0006 is already installed. Otherwise run the missing migrations in numeric order. This is an incremental migration; existing clients/accounts/settings remain.
@@ -58,7 +68,7 @@ There is one sign-in page and one portal URL for all roles. There is no Admin bu
 
 1. Sign in at https://supabase.com/dashboard and create a dedicated project for AJ Portal.
 2. Open **SQL Editor → New query**.
-3. Open the included file `supabase/migrations/0001_aj_portal.sql`. Copy its complete contents into the editor and click **Run** once. Next run `supabase/migrations/0002_separate_workspaces.sql`, then `supabase/migrations/0003_live_accounts.sql`, then `supabase/migrations/0004_admin_workspace_switch.sql`, then `supabase/migrations/0005_kyc_verification.sql`, then `supabase/migrations/0006_staff_permissions_and_settings.sql`, then `supabase/migrations/0007_smtp_delivery.sql`, each once in a new SQL query.
+3. Open the included file `supabase/migrations/0001_aj_portal.sql`. Copy its complete contents into the editor and click **Run** once. Next run `supabase/migrations/0002_separate_workspaces.sql`, then `supabase/migrations/0003_live_accounts.sql`, then `supabase/migrations/0004_admin_workspace_switch.sql`, then `supabase/migrations/0005_kyc_verification.sql`, then `supabase/migrations/0006_staff_permissions_and_settings.sql`, then `supabase/migrations/0007_smtp_delivery.sql`, then `supabase/migrations/0008_email_editor.sql`, each once in a new SQL query.
 4. In the project's **Connect** dialog or **Settings → API Keys**, copy the Project URL and **publishable** key (or the legacy anon key). Do not use secret or service_role keys. Ordinary sign-in and portal operations use the publishable key; only the optional staff client invitation endpoint requires a separate server-only secret key (see section 9).
 5. Under Authentication, enable email/password sign-ups and email confirmation. Supabase Auth creates each ordinary client profile automatically through the included database trigger.
 
@@ -176,7 +186,7 @@ Ensure Site URL is the correct deployed portal origin and redeploy Vercel after 
 
 ## 10. Admin email templates and integration settings
 
-Admin can edit, enable or disable seven plain-text transactional templates (welcome, live/demo account created, live approved/rejected, KYC verified/rejected). Events generate **Queued** messages in the Admin Email outbox using placeholders `{{client_name}}`, `{{account_name}}`, `{{account_type}}`, `{{portal_name}}`. The outbox delivers automatically via the configured SMTP sender when SMTP_ENABLED=true; prior held messages require Admin release. Supabase Auth invitations and confirmation emails use the Auth SMTP configuration and Auth's separate templates.
+Admin can edit, enable or disable seven built-in transactional templates and additional custom templates (welcome, live/demo account created, live approved/rejected, KYC verified/rejected). Events generate **Queued** messages in the Admin Email outbox using placeholders `{{client_name}}`, `{{account_name}}`, `{{account_type}}`, `{{portal_name}}`. The outbox delivers automatically via the configured SMTP sender when SMTP_ENABLED=true; prior held messages require Admin release. Supabase Auth invitations and confirmation emails use the Auth SMTP configuration and Auth's separate templates.
 
 The Admin panel includes independently saved platform, payment and analytics configuration screens. They store only nonsecret configuration values in Supabase and do not activate trading, process payments or transmit analytics events. The separate Mail server page displays the configured Vercel SMTP connection, provides a test and processes the transactional outbox. Actual trading, payments and analytics connectors remain to be implemented.
 

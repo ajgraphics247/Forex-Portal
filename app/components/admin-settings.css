@@ -134,3 +134,27 @@
 .smtp-summary > span { display:inline-flex; align-items:center; gap:6px; color:#43526b; font-size:13px; }
 .smtp-error { max-width:220px; white-space:normal; line-height:1.4; margin-top:5px; }
 .settings-form input[readonly] { background:#f7f9fc; color:#475b78; cursor:default; }
+
+.mail-layout {grid-template-columns:minmax(250px,30%) minmax(0,1fr);gap:22px}
+.mail-list button {align-items:center;justify-content:space-between;gap:6px;padding:12px 9px}
+.mail-list button.mail-add {justify-content:center;background:#235fd9;color:white;font-weight:600;font-size:13px;margin-bottom:5px}
+.mail-list .mail-add:hover {background:#194db9}
+.mail-list small {flex:none;margin:0;padding:4px 7px;border-radius:14px;background:#e9edf3;color:#53647b}
+.mail-list small.template-enabled {background:#e3f7ef}
+.mail-head,.mail-tools,.mail-head>div {display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.mail-head {justify-content:space-between;margin-bottom:7px;font-size:13px;font-weight:600;color:#344d71}
+.mail-head>div,.mail-tools {background:#f4f7fc;padding:4px;border-radius:7px}
+.mail-tools {border-bottom:1px solid #dce5f0;border-radius:0}
+.mail-head button,.mail-tools button {display:grid;place-items:center;color:#465c7b;border-radius:5px;padding:7px;border:0;background:transparent;cursor:pointer}
+.mail-head button {font-size:12px;padding:6px 12px}
+.mail-head button[aria-pressed=true],.mail-tools button:hover {background:white;color:#1756cf;box-shadow:0 1px 4px #1d43852b}
+.settings-form .mail-tools input[type=color] {width:30px;height:28px;padding:2px;cursor:pointer}
+.mail-editor {border:1px solid #d6e1ed;overflow:hidden;border-radius:8px}
+.mail-editor:focus-within {border-color:#2463eb}
+.mail-editor iframe,.mail-preview-frame {border:0;display:block;background:white;width:100%;height:260px}
+.mail-preview-frame {height:185px;border-radius:5px}
+.settings-form textarea.mail-code {font:13px/1.6 ui-monospace,monospace;min-height:300px;color:#193863}
+.mail-hint {display:block;margin-top:7px;color:#61738b;font-size:12px}
+.settings-vars button:disabled {opacity:.55;cursor:default}
+@media(max-width:1040px){.mail-layout{grid-template-columns:minmax(0,1fr)}.mail-list{grid-template-columns:repeat(2,minmax(0,1fr))}.mail-list .mail-add{grid-column:1/-1}}
+@media(max-width:650px){.mail-list{grid-template-columns:minmax(0,1fr)}}

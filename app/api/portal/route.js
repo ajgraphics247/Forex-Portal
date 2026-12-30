@@ -1,3 +1,4 @@
+import {cleanEmail} from '../../../lib/email-html.mjs';
 import { supabaseServer, supabaseInviteAdmin, originFor, SetupError } from '../../../lib/supabase-server.mjs';
 import {smtpConfig,smtpPublicStatus,sendTestEmail,classifySmtpError} from '../../../lib/smtp.mjs';
 import {scheduleMail,drainMailQueue} from '../../../lib/mail-worker.mjs';
@@ -106,7 +107,7 @@ export async function GET(request){
    listAll(()=>s.from('aj_staff_permissions').select('user_id,permissions,updated').order('user_id')),
    query(s.from('aj_email_templates').select('*').order('title')),
    query(s.from('aj_integrations').select('*').order('category')),
-   query(s.from('aj_email_outbox').select('id,user_id,template_code,recipient,subject,body,status,created,attempts,next_attempt_at,last_attempt_at,sent_at,last_error').order('created',{ascending:false}).order('id',{ascending:false}).limit(100))
+   query(s.from('aj_email_outbox').select('id,user_id,template_code,recipient,subject,body,is_html,status,created,attempts,next_attempt_at,last_attempt_at,sent_at,last_error').order('created',{ascending:false}).order('id',{ascending:false}).limit(100))
   ]);
   return json({...result,admin:{users,audit,staffPermissions,templates,integrations,outbox,smtp:smtpPublicStatus(),invitesConfigured:Boolean(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)}});
  } catch(e){return fail(e)}
@@ -116,10 +117,11 @@ export async function POST(request){
   if(!request.headers.get('content-type')?.startsWith('application/json')||request.headers.get('sec-fetch-site')==='cross-site')return json({error:'Invalid request.'},403);
   const origin=request.headers.get('origin');
   if(origin&&origin!==originFor(request))return json({error:'Invalid request origin.'},403);
-  if(Number(request.headers.get('content-length')||0)>16384)return json({error:'Request is too large.'},413);
-  const raw=await request.text();if(raw.length>16384)return json({error:'Request is too large.'},413);
+  if(Number(request.headers.get('content-length')||0)>262144)return json({error:'Request is too large.'},413);
+  const raw=await request.text();if(raw.length>262144)return json({error:'Request is too large.'},413);
   let data;try{data=JSON.parse(raw)}catch{return json({error:'Invalid JSON.'},400)}
   if(!data||typeof data!=='object'||Array.isArray(data))return json({error:'Invalid request.'},400);
+  if(raw.length>16384&&data.action!=='save-email-template')return json({error:'Request is too large.'},413);
   const requested=workspaceOf(request);
   if(!workspaceAllowed(requested))return json({error:'Invalid workspace.'},400);
   const action=text(data.action,80),s=await supabaseServer(request);
@@ -194,6 +196,14 @@ export async function POST(request){
    return json({ok:true,message:'Message queued for delivery when eligible.'});
   }
   if(action==='save-integration'&&data.category==='mail')return json({error:'SMTP connection settings are managed in Vercel environment variables.'},400);
+  if(action==='save-email-template'){
+   if(typeof data.body!=='string'||data.body.length>60000)return json({error:'Use up to 60,000 characters.'},400);
+   const body=cleanEmail(data.body);
+   if(!body.replace(/<[^>]*>|&nbsp;/gi,'').trim()&&!body.includes('<img '))return json({error:'Enter an email message.'},400);
+   const {error}=await s.rpc('aj_save_template',{p:{...data,body}});
+   if(error)return json({error:error.code==='P0001'?error.message:'Could not save template. Check migration 0008.'},400);
+   return json({ok:true});
+  }
   const payload={...data};delete payload.action;
   if(action==='invite-client'){
    const name=text(data.name,80),country=text(data.country,80),email=emailOf(data.email),type=data.initialAccount||'none',label=text(data.label,60)||(type==='live'?'Live USD account':'Demo USD account');

@@ -376,3 +376,22 @@ test('SMTP queue requires verified recipients, enforces worker-only claims, and 
  await as(null,'service_role');assert.equal(await claim(null),null);
 });
 test.after(async()=>{await owner();await pg.close()});
+test('HTML editor upgrade, permissions, event routing, escaping and claims',async()=>{
+ await owner();await pg.exec(await readFile(new URL('../supabase/migrations/0008_email_editor.sql',import.meta.url),'utf8'));
+ const save=p=>result('select public.aj_save_template($1::jsonb)',[JSON.stringify(p)]);
+ const p={create:true,code:'custom_'+crypto.randomUUID(),event_code:'welcome',title:'New onboarding',subject:'{{first_name}} {{client_country}}',body:'<p>{{client_name}} {{client_email}} {{current_year}}</p>',enabled:false};
+ await as(one);await assert.rejects(()=>save(p),/Administrator/);
+ await as(admin);await save(p);
+ await assert.rejects(()=>save({...p,code:'custom_'+crypto.randomUUID()}),/unique/);
+ await owner();const id=crypto.randomUUID();await addUser(id,'editor@example.com','Ali <Q> & {{current_year}}');
+ const rows=()=>result('select * from public.aj_email_outbox where user_id=$1 and template_code=$2',[id,p.code]);
+ assert.equal((await rows()).length,0);
+ await as(admin);await save({...p,create:false,enabled:true});
+ await owner();await pg.query("select aj_private.queue_email($1,'welcome')",[id]);
+ const [row]=await rows();assert.equal(row.subject,'Ali Pakistan');assert.match(row.body,/Ali &lt;Q&gt; &amp; {{current_year}} editor@example.com \d{4}/);
+ assert.equal(row.is_html,true);
+ await as(null,'service_role');
+ let msg;
+ for(let i=0;i<6;i++){msg=(await result('select public.aj_claim_email($1) as msg',[id]))[0].msg;if(msg?.id===row.id)break}
+ assert.equal(msg.is_html,true);
+});

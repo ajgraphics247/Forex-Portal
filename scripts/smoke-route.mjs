@@ -35,6 +35,7 @@ const mock=createServer(async(req,r)=>{
  }
  if(u.pathname.startsWith('/rest/v1/')){
   if(req.headers.authorization!=='Bearer '+jwt)return res(r,{code:'42501',message:'Not authenticated'},403);
+  if(u.pathname==='/rest/v1/rpc/aj_save_template')return res(r,null);
   if(u.pathname==='/rest/v1/rpc/aj_my_permissions')return res(r,profile.role==='admin'?allPermissions:profile.role==='back_office'?staffPermissions:[]);
   if(u.pathname==='/rest/v1/rpc/aj_client_kyc_statuses')return res(r,[{user_id:uid,status:'Pending'}]);
   if(u.pathname==='/rest/v1/rpc/aj_complete_invite'){profile.invite_pending=false;return res(r,null);}
@@ -150,7 +151,7 @@ try{
  await call('POST',{action:'logout'},'auto');
  profile.role='admin';
  const ownerLogin=await call('POST',{action:'login',email:user.email,password:'Fake-test-1234!'},'auto');assert.equal(ownerLogin.status,200);
- const ownerAuto=await call('GET',undefined,'auto');assert.equal(ownerAuto.data.profile.role,'admin');assert.equal(ownerAuto.data.workspace,'admin');assert.ok(ownerAuto.data.admin);assert.equal(ownerAuto.data.backOffice,undefined);assert.equal(ownerAuto.data.accounts,undefined);assert.equal(ownerAuto.data.kycDocuments,undefined);assert.equal(ownerAuto.data.admin.templates.length,1);assert.equal(ownerAuto.data.admin.integrations.length,1);assert.equal((await call('POST',{action:'save-email-template',code:'welcome'},'auto')).status,200);assert.equal((await call('POST',{action:'save-integration',category:'platform'},'auto')).status,200);assert.equal((await call('POST',{action:'save-integration',category:'mail'},'auto')).status,400);assert.equal(ownerAuto.data.admin.smtp.ready,false);assert.equal(ownerAuto.data.admin.smtp.password,undefined);assert.equal((await call('POST',{action:'smtp-test'},'auto')).status,400);assert.equal((await call('POST',{action:'smtp-process'},'auto')).status,400);assert.equal((await fetch(base+'/api/kyc?document='+docId,{headers:authHeaders()})).status,403);
+ const ownerAuto=await call('GET',undefined,'auto');assert.equal(ownerAuto.data.profile.role,'admin');assert.equal(ownerAuto.data.workspace,'admin');assert.ok(ownerAuto.data.admin);assert.equal(ownerAuto.data.backOffice,undefined);assert.equal(ownerAuto.data.accounts,undefined);assert.equal(ownerAuto.data.kycDocuments,undefined);assert.equal(ownerAuto.data.admin.templates.length,1);assert.equal(ownerAuto.data.admin.integrations.length,1);assert.equal((await call('POST',{action:'save-email-template',code:'welcome',body:'<p>Hello</p>'},'auto')).status,200);assert.equal((await call('POST',{action:'save-integration',category:'platform'},'auto')).status,200);assert.equal((await call('POST',{action:'save-integration',category:'mail'},'auto')).status,400);assert.equal(ownerAuto.data.admin.smtp.ready,false);assert.equal(ownerAuto.data.admin.smtp.password,undefined);assert.equal((await call('POST',{action:'smtp-test'},'auto')).status,400);assert.equal((await call('POST',{action:'smtp-process'},'auto')).status,400);assert.equal((await fetch(base+'/api/kyc?document='+docId,{headers:authHeaders()})).status,403);
  assert.equal((await call('POST',{action:'review-live-account'},'auto')).status,403);
  assert.equal((await call('POST',{action:'user-role'},'auto')).status,200);
  assert.equal((await call('GET')).status,403);

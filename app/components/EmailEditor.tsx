@@ -1,0 +1,120 @@
+'use client';
+import React,{useRef,useState,useEffect} from 'react';
+import DOMPurify from 'dompurify';
+import {Save,Plus,Bold,Italic,Underline,List,ListOrdered,Link2,Unlink,AlignLeft,AlignCenter,AlignRight,RemoveFormatting} from 'lucide-react';
+
+type Row=Record<string,any>;
+type Props={busy:boolean,onSave:(data:Row)=>void};
+const events:Record<string,string>={welcome:'Welcome email',live_created:'Live account created',demo_created:'Demo account created',live_approved:'Live application approved',live_rejected:'Live application rejected',kyc_verified:'KYC verified',kyc_rejected:'KYC document rejected'};
+const order=Object.keys(events);
+const shell=`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>body{font:14px/1.6 Arial,sans-serif;color:#162d4b;margin:0;padding:14px;min-height:100vh;box-sizing:border-box;overflow-wrap:anywhere;outline:0}p:first-child{margin-top:0}img{max-width:100%}</style><body>`;
+function safe(html:string){
+ return DOMPurify.sanitize(html,{USE_PROFILES:{html:true},FORBID_TAGS:['style','form','input','button','video','audio','select','textarea','base','meta','link'],FORBID_ATTR:['autofocus','contenteditable','id','name']});
+}
+export function MailPreview({html}:{html:string}){
+ const [content,setContent]=useState('');
+ useEffect(()=>{const timer=setTimeout(()=>setContent(shell+safe(html)),180);return ()=>clearTimeout(timer)},[html]);
+ return <iframe title="Rendered email" className="mail-preview-frame" sandbox="" srcDoc={content}/>;
+}
+function asHtml(t:Row):string{
+ return t.is_html?t.body:t.body.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replace(/\r?\n/g,'<br>');
+}
+export function EmailTemplateEditor({templates,busy,onSave}:Props&{templates:Row[]}){
+ const rank=(s:string)=>order.includes(s)?order.indexOf(s):order.length;
+ const list=[...templates].sort((a,b)=>rank(a.code)-rank(b.code));
+ const [selected,select]=useState(''),[draft,setDraft]=useState<Row>();
+ const active=list.find(t=>t.code===selected)||draft||list[0];
+ function add(){
+  const code='custom_'+crypto.randomUUID();
+  setDraft({code,title:'',enabled:false,event_code:'',subject:'',body:'',is_html:true,create:true});select(code);
+ }
+ return <div className="settings-split mail-layout">
+  <nav className="settings-list mail-list" aria-label="Email templates">
+   <button type="button" className="mail-add" disabled={busy||active?.create} onClick={add}><Plus size={17}/>Add new template</button>
+   {list.map(t=><button key={t.code} type="button" disabled={busy} aria-current={active===t?'true':undefined} className={active===t?'selected-template':''} onClick={()=>{select(t.code);setDraft(undefined)}}>
+    <b>{t.title}</b><small className={t.enabled?'template-enabled':''}>{t.enabled?'Enabled':'Disabled'}</small>
+   </button>)}
+  </nav>
+  {active&&<TemplateForm key={active.code+'-'+active.updated} template={active} busy={busy} onSave={onSave} cancel={()=>{setDraft(undefined);select('')}}/>}
+ </div>
+}
+const tools=[
+ ['bold','Bold',Bold],['italic','Italic',Italic],['underline','Underline',Underline],
+ ['insertUnorderedList','Bullet list',List],['insertOrderedList','Numbered list',ListOrdered],
+ ['justifyLeft','Align left',AlignLeft],['justifyCenter','Center',AlignCenter],['justifyRight','Align right',AlignRight],
+ ['createLink','Link selected text',Link2],['unlink','Remove link',Unlink],['removeFormat','Clear formatting',RemoveFormatting]
+] as const;
+function TemplateForm({template:t,busy,onSave,cancel}:Props&{template:Row,cancel:()=>void}){
+ const custom=t.code.startsWith('custom_'),original=asHtml(t);
+ const [title,setTitle]=useState<string>(t.title),[event,setEvent]=useState<string>(t.event_code??t.code);
+ const [subject,setSubject]=useState<string>(t.subject),[body,setBody]=useState(original),[enabled,setEnabled]=useState<boolean>(t.enabled);
+ const [code,setCode]=useState(false),[revision,reset]=useState(0);
+ const subjectRef=useRef<HTMLInputElement>(null),source=useRef<HTMLTextAreaElement>(null),frame=useRef<HTMLIFrameElement>(null);
+ const last=useRef('body');
+ const account=/^(live_|demo_)/.test(event),demo=event==='demo_created';
+ const now=new Date().toISOString();
+ const examples:Record<string,string>={client_name:'Aamir Javed',first_name:'Aamir',last_name:'Javed',client_email:'aamir@example.com',client_country:'Pakistan',client_id:'00000000-0000-4000-8000-000000000001',client_status:'active',registration_date:'2026-01-15',portal_name:'AJ Portal',current_date:now.slice(0,10),current_time:now.slice(11,16),current_year:now.slice(0,4),account_name:account?(demo?'Demo USD':'Live USD'):'',account_type:account?(demo?'demo':'live'):''};
+ const preview=(s:string)=>s.replace(/{{([a-z_]+)}}/g,(full,key)=>Object.hasOwn(examples,key)?examples[key]:full);
+ function init(){
+  const doc=frame.current?.contentDocument;if(!doc)return;
+  doc.body.innerHTML=safe(body);
+  doc.body.contentEditable='true';
+  doc.body.onfocus=()=>{last.current='body'};
+  doc.body.oninput=()=>setBody(doc.body.innerHTML);
+  doc.body.onclick=e=>{if((e.target as Element).closest('a'))e.preventDefault()};
+  doc.body.ondrop=e=>e.preventDefault();
+  doc.body.onpaste=e=>{
+   e.preventDefault();
+   const rich=e.clipboardData?.getData('text/html');
+   doc.execCommand(rich?'insertHTML':'insertText',false,rich?safe(rich):e.clipboardData?.getData('text/plain'));
+  };
+ }
+ function command(cmd:string,value?:string){
+  const doc=frame.current?.contentDocument;if(!doc||busy)return;
+  if(cmd==='createLink'){
+   value=window.prompt('Link address (https://, mailto: or tel:)','https://')?.trim();
+   if(!value||!(/^(https?:\/\/|mailto:|tel:)\S+$/i.test(value)))return;
+  }
+  doc.body.focus();doc.execCommand('styleWithCSS',false,'true');doc.execCommand(cmd,false,value);
+  setBody(doc.body.innerHTML);last.current='body';
+ }
+ function insert(v:string){
+  const heading=last.current==='subject';
+  if(!heading&&!code)return command('insertText',v);
+  const field=heading?subjectRef.current:source.current;if(!field)return;
+  const start=field.selectionStart??field.value.length,end=field.selectionEnd??start;
+  const next=field.value.slice(0,start)+v+field.value.slice(end);
+  if(heading&&next.length>180)return;
+  (heading?setSubject:setBody)(next);
+  requestAnimationFrame(()=>{field.focus();field.setSelectionRange(start+v.length,start+v.length)});
+ }
+ const changed=t.create||title!==t.title||subject!==t.subject||body!==original||enabled!==t.enabled||event!==(t.event_code??t.code);
+ return <form className="settings-form" onSubmit={e=>{e.preventDefault();onSave({code:t.code,create:!!t.create,title,event_code:event,enabled,subject,body})}}>
+  <div className="settings-form-head"><h3>{t.create?'New email template':t.title}</h3><label className="settings-check"><input type="checkbox" disabled={busy} checked={enabled} onChange={e=>setEnabled(e.target.checked)}/>Enabled</label></div>
+  {custom&&<div className="settings-fields">
+   <label>Template name<input required maxLength={80} disabled={busy} value={title} onChange={e=>setTitle(e.target.value)}/></label>
+   <label>Send when<select required disabled={busy} value={event} onChange={e=>setEvent(e.target.value)}><option value="">Choose an event</option>{order.map(k=><option key={k} value={k}>{events[k]}</option>)}</select></label>
+  </div>}
+  <label>Subject<input ref={subjectRef} value={subject} onFocus={()=>{last.current='subject'}} onChange={e=>setSubject(e.target.value)} maxLength={180} required disabled={busy}/></label>
+  <div>
+   <div className="mail-head">Email message<div>{['Visual','Code'].map((name,i)=><button key={name} type="button" disabled={busy} aria-pressed={code===!!i} onClick={()=>{last.current='body';setCode(!!i)}}>{name}</button>)}</div></div>
+   {code?<textarea aria-label="HTML source" ref={source} className="mail-code" spellCheck={false} value={body} rows={12} disabled={busy} onFocus={()=>{last.current='body'}} onChange={e=>setBody(e.target.value)}/>:<div className="mail-editor">
+    <div className="mail-tools" role="toolbar" aria-label="Text formatting">
+     {tools.map(([cmd,label,Icon])=><button key={cmd} type="button" title={label} aria-label={label} disabled={busy} onMouseDown={e=>e.preventDefault()} onClick={()=>command(cmd)}><Icon size={16}/></button>)}
+     <input type="color" aria-label="Text color" title="Text color" defaultValue="#235fd9" onChange={e=>command('foreColor',e.target.value)}/>
+    </div>
+    <iframe key={revision} title="Visual email message" sandbox="allow-same-origin" ref={frame} srcDoc={shell} onLoad={init} inert={busy}/>
+   </div>}
+   <small className="mail-hint">{body.length.toLocaleString()} / 60,000 · HTML with inline CSS. External images are hidden in previews.</small>
+  </div>
+  <div><p className="settings-vars-caption">Insert a variable at the cursor · Dates and times use UTC</p>
+   <div className="settings-vars">{Object.keys(examples).map(k=><button key={k} type="button" title={examples[k]||'Available for account events'} disabled={busy||!examples[k]} onMouseDown={e=>e.preventDefault()} onClick={()=>insert('{{'+k+'}}')}>{'{{'+k+'}}'}</button>)}</div>
+   {!account&&<small className="mail-hint">Account variables are available for live and demo account events.</small>}
+  </div>
+  <div className="email-preview"><span>Sample preview</span><h4>{preview(subject)}</h4><MailPreview html={preview(body)}/></div>
+  <div className="settings-footer">
+   {t.create?<button type="button" className="btn outline" disabled={busy} onClick={cancel}>Cancel</button>:changed&&<button type="button" className="btn outline" disabled={busy} onClick={()=>{setSubject(t.subject);setTitle(t.title);setEvent(t.event_code??t.code);setBody(original);setEnabled(t.enabled);reset(n=>n+1)}}>Reset changes</button>}
+   <button className="btn blue" type="submit" disabled={busy||!changed||!event||!title.trim()||!subject.trim()||!body.trim()||body.length>60000}><Save size={17}/>{busy?'Saving…':t.create?'Create template':'Save template'}</button>
+  </div>
+ </form>
+}

@@ -62,3 +62,9 @@ test('Worker sends real MIME messages through authenticated, certificate-validat
   assert.equal(paused.paused,true);
  }finally{await new Promise(resolve=>server.close(resolve));rmSync(temp,{recursive:true,force:true});}
 });
+test('HTML mail includes a text alternative and filters active markup',async()=>{
+ const {sendMessage}=await import('../lib/smtp.mjs');
+ let mail;
+ await sendMessage({sendMail:async data=>{mail=data;return {accepted:['test@example.com']}}},{fromEmail:'portal@example.com'},{id:'1',recipient:'test@example.com',subject:'Hello',is_html:true,body:'<p style="color:#2456ab" onclick="alert()">Welcome <strong>Ali</strong></p><script>bad()</script>'});
+ assert.match(mail.html,/color:#2456ab/);assert.doesNotMatch(mail.html,/onclick|script/);assert.match(mail.text,/Welcome Ali/);
+});
