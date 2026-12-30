@@ -22,9 +22,9 @@ async function identity(request){
  const s=await supabaseServer(request);
  const {data,error:authError}=await s.auth.getUser();
  if(authError||!data?.user)return {s,profile:null};
- const {data:profile,error:profileError}=await s.from('aj_profiles').select('id,role,status').eq('id',data.user.id).maybeSingle();
+ const {data:profile,error:profileError}=await s.from('aj_profiles').select('id,role,status,invite_pending').eq('id',data.user.id).maybeSingle();
  if(profileError)throw profileError;
- return {s,profile:profile?.status==='active'?profile:null};
+ return {s,profile:profile?.status==='active'&&!profile.invite_pending?profile:null};
 }
 function sniff(bytes){
  if(bytes.length>=8&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return 'image/png';
@@ -94,6 +94,7 @@ export async function GET(request){
   if(!validId(id))return error('Invalid document.');
   const staff=profile.role==='back_office'||(profile.role==='admin'&&url.searchParams.get('workspace')==='back-office');
   if(!staff&&profile.role!=='client')return error('Back Office access required.',403);
+  if(staff){const {data:permissions,error:permErr}=await s.rpc('aj_my_permissions');if(permErr)throw permErr;if(!Array.isArray(permissions)||!permissions.includes('kyc_review'))return error('KYC review permission required.',403);}
   let lookup=s.from('aj_kyc_documents').select('id,user_id,kind,status,storage_path,mime_type,size_bytes').eq('id',id).neq('status','Uploading');
   if(!staff)lookup=lookup.eq('user_id',profile.id);
   const {data:doc,error:lookupErr}=await lookup.maybeSingle();

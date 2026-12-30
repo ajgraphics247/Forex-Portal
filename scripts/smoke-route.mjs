@@ -10,12 +10,19 @@ const profile={id:uid,email:user.email,name:'Test Client',country:'Pakistan',rol
 const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
 const jwt=b64({alg:'HS256',typ:'JWT'})+'.'+b64({sub:uid,exp:Math.floor(Date.now()/1000)+3600,aud:'authenticated',role:'authenticated'})+'.mock_signature';
 const accounts=[],documents=[],files=new Map();let switchMigration=true;
+const allPermissions=['client_view','client_create','account_create','account_review','kyc_review','funding_review','support_manage','signals_manage'];
+let staffPermissions=[...allPermissions],inviteCalls=0;
+const invitedId='00000000-0000-4000-8000-000000000020';
 const bucket='aj-portal-kyc-private',docId='00000000-0000-4000-8000-000000000010';
 const res=(r,body,status=200)=>{r.writeHead(status,{'Content-Type':'application/json'});r.end(JSON.stringify(body))};
 const mock=createServer(async(req,r)=>{
  try{
  const u=new URL(req.url,'http://localhost');const chunks=[];for await(const chunk of req)chunks.push(chunk);const raw=Buffer.concat(chunks);const body=raw.length&&req.headers['content-type']?.includes('application/json')?JSON.parse(raw.toString()):{};
  if(u.pathname==='/auth/v1/token'||u.pathname==='/auth/v1/verify')return res(r,{access_token:jwt,refresh_token:'test-refresh-token',token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user});
+ if(u.pathname==='/auth/v1/invite'){
+  if(req.headers.apikey!=='sb_secret_mock_only')return res(r,{msg:'Forbidden'},403);
+  inviteCalls++;return res(r,{...user,id:invitedId,email:body.email,invited_at:user.created_at});
+ }
  if(u.pathname==='/auth/v1/signup')return res(r,user,200);
  if(u.pathname==='/auth/v1/user')return req.headers.authorization==='Bearer '+jwt?res(r,user):res(r,{msg:'No user',code:'session_not_found'},401);
  if(u.pathname==='/auth/v1/logout')return res(r,{});
@@ -28,6 +35,13 @@ const mock=createServer(async(req,r)=>{
  }
  if(u.pathname.startsWith('/rest/v1/')){
   if(req.headers.authorization!=='Bearer '+jwt)return res(r,{code:'42501',message:'Not authenticated'},403);
+  if(u.pathname==='/rest/v1/rpc/aj_my_permissions')return res(r,profile.role==='admin'?allPermissions:profile.role==='back_office'?staffPermissions:[]);
+  if(u.pathname==='/rest/v1/rpc/aj_client_kyc_statuses')return res(r,[{user_id:uid,status:'Pending'}]);
+  if(u.pathname==='/rest/v1/rpc/aj_complete_invite'){profile.invite_pending=false;return res(r,null);}
+  if(u.pathname==='/rest/v1/aj_staff_permissions')return res(r,[]);
+  if(u.pathname==='/rest/v1/aj_integrations')return res(r,[{category:'mail',provider:'',settings:{}}]);
+  if(u.pathname==='/rest/v1/aj_email_templates')return res(r,[{code:'welcome',title:'Welcome',subject:'Welcome',body:'Hello',enabled:true}]);
+  if(u.pathname==='/rest/v1/aj_email_outbox')return res(r,[]);
   if(u.pathname==='/rest/v1/rpc/aj_back_office_access')return switchMigration?res(r,profile.status==='active'&&['admin','back_office'].includes(profile.role)):res(r,{code:'PGRST202',message:'Missing function'},404);
   if(u.pathname==='/rest/v1/rpc/aj_kyc_begin_upload'){
    const path=uid+'/'+docId+'.pdf';documents.push({id:docId,user_id:uid,kind:body.p_kind,mime_type:body.p_mime_type,size_bytes:body.p_size,storage_path:path,status:'Uploading',reason:'',created:user.created_at});
@@ -43,10 +57,10 @@ const mock=createServer(async(req,r)=>{
    const cols=(u.searchParams.get('select')||'').split(',');
    return res(r,ds.map(d=>Object.fromEntries(Object.entries(d).filter(([k])=>cols.includes(k)||cols.includes('*')))));
   }
-  if(u.pathname==='/rest/v1/aj_profiles')return res(r,[profile]);
+  if(u.pathname==='/rest/v1/aj_profiles')return res(r,u.searchParams.get('email')&&u.searchParams.get('email')!=='eq.'+profile.email?[]:[profile]);
   if(u.pathname==='/rest/v1/aj_accounts')return res(r,accounts);
   if(['/rest/v1/aj_requests','/rest/v1/aj_tickets','/rest/v1/aj_signals','/rest/v1/aj_audit_log'].includes(u.pathname))return res(r,[]);
-  if(u.pathname==='/rest/v1/rpc/aj_portal_action'){if(body.p_action==='review-kyc'){const d=documents.find(x=>x.id===body.p_payload.id);if(d){d.status=body.p_payload.status;d.reason=body.p_payload.reason||''}}if(body.p_action==='account')accounts.push({id:'mock-account',user_id:uid,label:body.p_payload.label,account_type:body.p_payload.account_type||'demo',status:body.p_payload.account_type==='live'?'Pending':'Ready',balance:body.p_payload.account_type==='live'?0:1000000,currency:'USD',created:user.created_at});return res(r,null);}
+  if(u.pathname==='/rest/v1/rpc/aj_portal_action'){if(body.p_action==='review-kyc'){const d=documents.find(x=>x.id===body.p_payload.id);if(d){d.status=body.p_payload.status;d.reason=body.p_payload.reason||''}}if(['account','staff-create-account'].includes(body.p_action))accounts.push({id:'mock-account',user_id:body.p_action==='staff-create-account'?body.p_payload.id:uid,label:body.p_payload.label,account_type:body.p_payload.account_type||'demo',status:body.p_payload.account_type==='live'?'Pending':'Ready',balance:body.p_payload.account_type==='live'?0:1000000,currency:'USD',created:user.created_at});return res(r,null);}
  }
  res(r,{msg:'Unhandled mock endpoint'},404);
  }catch(e){res(r,{msg:e.message},500)}
@@ -55,7 +69,7 @@ mock.listen(0,'127.0.0.1');await once(mock,'listening');
 const mockUrl='http://127.0.0.1:'+mock.address().port;
 const reserv=createServer();reserv.listen(0,'127.0.0.1');await once(reserv,'listening');const port=reserv.address().port;await new Promise(r=>reserv.close(r));
 const base='http://127.0.0.1:'+port;
-const next=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port',String(port)],{env:{...process.env,NEXT_TELEMETRY_DISABLED:'1',NEXT_PUBLIC_SUPABASE_URL:mockUrl,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_mock_only',AJ_PORTAL_ORIGIN:base},stdio:['ignore','pipe','pipe']});
+const next=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port',String(port)],{env:{...process.env,NEXT_TELEMETRY_DISABLED:'1',NEXT_PUBLIC_SUPABASE_URL:mockUrl,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_mock_only',SUPABASE_SECRET_KEY:'sb_secret_mock_only',AJ_PORTAL_ORIGIN:base},stdio:['ignore','pipe','pipe']});
 let log='';next.stdout.on('data',b=>log+=b);next.stderr.on('data',b=>log+=b);
 let cookies=new Map();
 function capture(response){for(const c of response.headers.getSetCookie()){const pair=c.split(';')[0];const i=pair.indexOf('=');const k=pair.slice(0,i),v=pair.slice(i+1);if(v)cookies.set(k,v);else cookies.delete(k);}}
@@ -118,10 +132,22 @@ try{
  assert.equal((await call('POST',{action:'user-role'},'back-office')).status,403);
  assert.equal((await call('POST',{action:'signal'},'back-office')).status,200);
  assert.equal((await call('POST',{action:'review-live-account',status:'Reviewed'},'back-office')).status,200);
+ staffPermissions=['client_view'];
+ const preview=await call('GET',undefined,'auto');assert.equal(preview.status,200);assert.deepEqual(preview.data.permissions,['client_view']);assert.ok(preview.data.backOffice.accounts.length);assert.equal(preview.data.backOffice.kycDocuments.length,0);
+ assert.equal((await fetch(base+'/api/kyc?document='+docId,{headers:authHeaders()})).status,403);
+ assert.equal((await call('POST',{action:'review-kyc',id:docId,status:'Approved'},'auto')).status,403);
+ assert.equal((await call('POST',{action:'invite-client',name:'Invited Client',email:'invited@example.invalid',country:'Pakistan'},'auto')).status,403);
+ staffPermissions=['client_create'];
+ const noAccount=await call('POST',{action:'invite-client',name:'Invited Client',email:'invited@example.invalid',country:'Pakistan',initialAccount:'live'},'auto');assert.equal(noAccount.status,403);assert.equal(inviteCalls,0);
+ staffPermissions=['client_create','account_create'];
+ assert.equal((await call('POST',{action:'invite-client',name:'Existing Client',email:user.email,country:'Pakistan'},'auto')).status,409);assert.equal(inviteCalls,0);
+ const invitation=await call('POST',{action:'invite-client',name:'Invited Client',email:'invited@example.invalid',country:'Pakistan',initialAccount:'live'},'auto');assert.equal(invitation.status,201,JSON.stringify(invitation.data));assert.equal(invitation.data.clientId,invitedId);assert.equal(inviteCalls,1);assert.ok(accounts.some(a=>a.user_id===invitedId&&a.account_type==='live'&&a.status==='Pending'));
+ assert.equal((await call('POST',{action:'save-integration',category:'mail'},'auto')).status,403);
+ staffPermissions=[...allPermissions];
  await call('POST',{action:'logout'},'auto');
  profile.role='admin';
  const ownerLogin=await call('POST',{action:'login',email:user.email,password:'Fake-test-1234!'},'auto');assert.equal(ownerLogin.status,200);
- const ownerAuto=await call('GET',undefined,'auto');assert.equal(ownerAuto.data.profile.role,'admin');assert.equal(ownerAuto.data.workspace,'admin');assert.ok(ownerAuto.data.admin);assert.equal(ownerAuto.data.backOffice,undefined);assert.equal(ownerAuto.data.accounts,undefined);assert.equal(ownerAuto.data.kycDocuments,undefined);assert.equal((await fetch(base+'/api/kyc?document='+docId,{headers:authHeaders()})).status,403);
+ const ownerAuto=await call('GET',undefined,'auto');assert.equal(ownerAuto.data.profile.role,'admin');assert.equal(ownerAuto.data.workspace,'admin');assert.ok(ownerAuto.data.admin);assert.equal(ownerAuto.data.backOffice,undefined);assert.equal(ownerAuto.data.accounts,undefined);assert.equal(ownerAuto.data.kycDocuments,undefined);assert.equal(ownerAuto.data.admin.templates.length,1);assert.equal(ownerAuto.data.admin.integrations.length,1);assert.equal((await call('POST',{action:'save-email-template',code:'welcome'},'auto')).status,200);assert.equal((await call('POST',{action:'save-integration',category:'mail'},'auto')).status,200);assert.equal((await fetch(base+'/api/kyc?document='+docId,{headers:authHeaders()})).status,403);
  assert.equal((await call('POST',{action:'review-live-account'},'auto')).status,403);
  assert.equal((await call('POST',{action:'user-role'},'auto')).status,200);
  assert.equal((await call('GET')).status,403);
@@ -140,5 +166,11 @@ try{
  const adminLogin=await call('POST',{action:'login',email:user.email,password:'Fake-test-1234!'},'admin');
  assert.equal(adminLogin.status,200,JSON.stringify(adminLogin.data));
  const logout=await call('POST',{action:'logout'},'auto');assert.equal(logout.status,200,JSON.stringify(logout.data));assert.equal((await call('GET',undefined,'auto')).data.profile,null);
- console.log('PASS: Next.js HTTP routes, confirmation-required signup, token confirmation, Supabase SDK cookie sign-in, client read/RPC, same-URL role-aware sign-in, legacy redirects, role isolation, Admin in-session Back Office switching, missing migration denial, private document upload/download and review, and logout (mock service).');
+ profile.role='client';profile.invite_pending=true;
+ const inviteConfirm=await fetch(base+'/auth/confirm?token_hash=mock-invite&type=invite',{redirect:'manual',headers:authHeaders()});capture(inviteConfirm);assert.equal(inviteConfirm.status,307);
+ const pendingInvite=await call('GET',undefined,'auto');assert.equal(pendingInvite.data.invitePending,true);assert.equal(pendingInvite.data.accounts,undefined);
+ assert.equal((await call('POST',{action:'account',label:'No'},'auto')).status,403);
+ const done=await call('POST',{action:'complete-invite',password:'Fake-test-1234!',confirmPassword:'Fake-test-1234!'},'auto');assert.equal(done.status,200,JSON.stringify(done.data));assert.equal((await call('GET',undefined,'auto')).data.invitePending,undefined);
+ assert.equal((await call('POST',{action:'logout'},'auto')).status,200);
+ console.log('PASS: Next.js HTTP routes, confirmation-required signup, token confirmation, Supabase SDK cookie sign-in, client read/RPC, same-URL role-aware sign-in, legacy redirects, role isolation, Admin in-session Back Office switching, missing migration denial, private KYC access, granular staff permissions, staff Auth invitations and linked accounts, Admin settings, invite password setup and logout (mock service).');
 }catch(e){console.error(log);throw e;}finally{next.kill();await new Promise(r=>mock.close(r));}

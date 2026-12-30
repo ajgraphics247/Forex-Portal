@@ -1,21 +1,21 @@
 # AJ Portal — GitHub + Vercel + Supabase
 
-A white-and-blue Forex portal with independent Client, Back Office, and Admin workspaces. There is no public marketing website. Users sign in and register with Supabase Auth, and all portal data is persisted in Supabase PostgreSQL. This replaces the previous local SQLite backend. No real trading or payments are connected.
+A white-and-blue Forex portal with independent Client, Back Office, and Admin workspaces. There is no public marketing website. Users sign in and register with Supabase Auth, and all portal data is persisted in Supabase PostgreSQL. This replaces the previous local SQLite backend. No real trading or payments are connected. Provider integrations are saved configuration only; transactional messages are queued but not sent.
 
-## Upgrade an existing AJ Portal installation to v6
+## Upgrade an existing AJ Portal installation to v7
 
 1. Back up your AJ Portal database before upgrading.
-2. In the existing Supabase project, open SQL Editor. If you already applied migration 0004 for v5, run only `supabase/migrations/0005_kyc_verification.sql`. If on an older version, apply only missing migrations in numeric order, ending with 0005. Do not rerun earlier migrations or the admin setup script if already applied.
+2. In the existing Supabase project, open SQL Editor. If you already applied migration 0005 for v6, run only `supabase/migrations/0006_staff_permissions_and_settings.sql`. If on an older version, apply only missing migrations in numeric order, ending with 0006. Do not rerun earlier migrations or the admin setup script if already applied.
 3. Update the existing GitHub repository with this version’s source files, retaining your existing Vercel environment variables, and redeploy.
-4. All users, including existing clients, staff, and the administrator, sign in at the same root URL. The portal automatically selects the correct workspace using the verified database role. Previous /admin and /back-office bookmarks redirect to the root. Existing accounts and records are preserved; Live records remain Live. Previously Reviewed live applications must be KYC-verified and explicitly Approved before new funding inquiries.
+4. All users, including existing clients, staff, and the administrator, sign in at the same root URL. The portal automatically selects the correct workspace using the verified database role. Previous /admin and /back-office bookmarks redirect to the root. Existing accounts and records are preserved; Live records remain Live. Previously Reviewed live applications must be KYC-verified and explicitly Approved before new funding inquiries. Existing staff receive their previous review permissions; Admin may assign the new client/account creation controls.
 
 ### Three workspaces
 
 | URL | Role | Controls |
 | --- | --- | --- |
 | `/` | Client | KYC document submissions, Live applications, demo accounts, funding and support, signals and profile |
-| `/` | Back Office | Client records, KYC review, live account approvals/rejections, funding review, support, demo signals |
-| `/` | Administrator | Client/staff account status, Back Office role assignments and audit log |
+| `/` | Back Office | Selected permissions: read-only client previews, client invitations, linked accounts, KYC and operational reviews |
+| `/` | Administrator | Granular staff access, client/staff status, email templates/outbox, integration settings and audit log |
 
 There is one sign-in page and one portal URL for all roles. There is no Admin button or staff workspace selector on the Client dashboard. The administrator can use **Switch to Back Office** and **Switch to Admin** in the sidebar without signing out or changing the URL. The administrator retains their identity, with separate operational and administrative API controls. Regular Back Office staff cannot enter Admin or grant roles/manage account access. Clients see only their own workspace and records. The audit log records staff/admin operations and KYC decisions from the corresponding migrations onward, including live application reviews after 0003. Migration 0004 records both the actual actor role and the operational workspace in the audit log, including Admin-performed Back Office actions.
 
@@ -23,11 +23,11 @@ There is one sign-in page and one portal URL for all roles. There is no Admin bu
 
 1. Sign in at https://supabase.com/dashboard and create a dedicated project for AJ Portal.
 2. Open **SQL Editor → New query**.
-3. Open the included file `supabase/migrations/0001_aj_portal.sql`. Copy its complete contents into the editor and click **Run** once. Next run `supabase/migrations/0002_separate_workspaces.sql`, then `supabase/migrations/0003_live_accounts.sql`, then `supabase/migrations/0004_admin_workspace_switch.sql`, then `supabase/migrations/0005_kyc_verification.sql`, each once in a new SQL query.
-4. In the project's **Connect** dialog or **Settings → API Keys**, copy the Project URL and **publishable** key (or the legacy anon key). Do not use secret or service_role keys. The app does not need elevated database credentials.
+3. Open the included file `supabase/migrations/0001_aj_portal.sql`. Copy its complete contents into the editor and click **Run** once. Next run `supabase/migrations/0002_separate_workspaces.sql`, then `supabase/migrations/0003_live_accounts.sql`, then `supabase/migrations/0004_admin_workspace_switch.sql`, then `supabase/migrations/0005_kyc_verification.sql`, then `supabase/migrations/0006_staff_permissions_and_settings.sql`, each once in a new SQL query.
+4. In the project's **Connect** dialog or **Settings → API Keys**, copy the Project URL and **publishable** key (or the legacy anon key). Do not use secret or service_role keys. Ordinary sign-in and portal operations use the publishable key; only the optional staff client invitation endpoint requires a separate server-only secret key (see section 9).
 5. Under Authentication, enable email/password sign-ups and email confirmation. Supabase Auth creates each ordinary client profile automatically through the included database trigger.
 
-The first migration creates five namespaced tables (`aj_profiles`, `aj_accounts`, `aj_requests`, `aj_tickets`, and `aj_signals`), indexes, role checks, RLS policies, and a constrained RPC. It does not alter or delete unrelated data. The second migration adds Back Office roles, role-specific access policies and the audit log. The third migration adds separate Live and Demo account types and preserves existing Demo records. The fourth adds Admin-only workspace switching and audit workspace tracking. The fifth creates the KYC tables, private Storage bucket, access policies, and account approval gate, preserving existing records. All migrations are transactional and intended to be run once; do not rerun previously applied migrations. The earlier SQLite demo dataset is not automatically migrated.
+The first migration creates five namespaced tables (`aj_profiles`, `aj_accounts`, `aj_requests`, `aj_tickets`, and `aj_signals`), indexes, role checks, RLS policies, and a constrained RPC. It does not alter or delete unrelated data. The second migration adds Back Office roles, role-specific access policies and the audit log. The third migration adds separate Live and Demo account types and preserves existing Demo records. The fourth adds Admin-only workspace switching and audit workspace tracking. The fifth creates the KYC tables, private Storage bucket, access policies, and account approval gate. The sixth adds granular staff grants, invitation setup, read-only previews, email templates/outbox and nonsecret integration configuration, preserving previous records. All migrations are transactional and intended to be run once; do not rerun previously applied migrations. The earlier SQLite demo dataset is not automatically migrated.
 
 ## 2. Upload the source to GitHub
 
@@ -58,7 +58,7 @@ Replace the example remote with your actual GitHub repository URL. Do not upload
 | NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY | Your project's Supabase publishable key |
 | Optional: AJ_PORTAL_ORIGIN | Exact final portal origin, e.g. https://aj-portal.vercel.app (only for matching environment) |
 
-For a legacy Supabase project, supply `NEXT_PUBLIC_SUPABASE_ANON_KEY` instead of the publishable key. Do not supply both unless they refer to the same project. Never put a service role key or database password in a NEXT_PUBLIC variable. Use the same project for URL and key. Leave install/build commands at defaults (npm ci or npm install, then npm run build). Redeploy after changing variables. Use Node.js 24.x or another supported version satisfying package.json.
+For a legacy Supabase project, supply `NEXT_PUBLIC_SUPABASE_ANON_KEY` instead of the publishable key. Do not supply both unless they refer to the same project. Never put a service role key, secret key or database password in a NEXT_PUBLIC variable. Use the same project for URL and key. Leave install/build commands at defaults (npm ci or npm install, then npm run build). Redeploy after changing variables. Use Node.js 24.x or another supported version satisfying package.json.
 
 ## 4. Configure authentication URLs and emails
 
@@ -92,7 +92,7 @@ After Vercel gives you a deployment URL, open the Supabase project's Authenticat
 
 1. Register a dedicated staff email via the normal Client registration screen; confirm its email. Do not create trading accounts, funding requests or support tickets under that identity.
 2. Sign in at the shared portal URL as the administrator.
-3. Open **Back Office access**, find the verified staff account, click **Grant Back Office access** and confirm.
+3. Open **Back Office access**, find the verified staff account, click **Assign permissions**, select the required controls, and save.
 4. The staff member signs in at the exact same portal URL with their own credentials; the Back Office workspace opens automatically. They no longer have Client access. Admin may remove staff access or suspend/reactivate accounts. Use dedicated staff identities; do not reuse a customer's account.
 
 ## 7. Live Account workflow
@@ -114,6 +114,37 @@ After Vercel gives you a deployment URL, open the Supabase project's Authenticat
 
 **Before accepting real documents:** This is a manual KYC workflow, not a certified identity-verification or regulatory compliance service. Use only synthetic test files until you have completed a production security/privacy review, established a lawful data-processing and retention/deletion policy, configured staff MFA and monitoring, set up backups for file objects as well as database metadata, and added malware scanning and operational rate limits. The file-type signature checks are not malware detection. Submitted and rejected documents are retained for review history; no automatic retention/purge or approved-document revocation/expiry workflow is included. Account deletion with documents is intentionally restricted to avoid orphaning sensitive files; implement authorized deletion using the Storage API and an audited retention process before production. Do not download sensitive documents to unmanaged devices.
 
+## 9. Granular Back Office permissions and client invitations
+
+In Admin → Back Office access, assign or edit permissions for a dedicated, active, email-confirmed registered account. Existing clients with accounts, requests, tickets or KYC documents cannot be promoted. The database checks these permissions independently of the UI.
+
+- Client directory & preview: read-only client profile, account, balance, request and support views, plus KYC status; never impersonates the client. KYC file access requires the separate KYC review grant.
+- Create clients: invite a new email address to join AJ Portal.
+- Create trading accounts: link a Demo or Pending Live account to an existing active client. No real broker account or balance is created.
+- Account review, KYC review, funding review, support management and demo signals are separately assignable.
+- Admin has all Back Office controls when switching into that workspace. Regular staff cannot change roles, templates or integrations.
+
+### Enable client invitation delivery
+1. In Vercel → Project → Settings → Environment Variables add **SUPABASE_SECRET_KEY** with your project's server-only secret key (or legacy **SUPABASE_SERVICE_ROLE_KEY**). Do NOT use a NEXT_PUBLIC_ prefix. This credential is needed only for the authorized Auth invitation endpoint. Never commit it to GitHub or enter it into the portal.
+2. Configure custom SMTP in Supabase Auth for invitation delivery. In Supabase → Authentication → Email Templates → Invite user, set a link using the token hash so invitations work across different browsers:
+
+```html
+<a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=invite">
+  Accept your AJ Portal invitation
+</a>
+```
+
+Ensure Site URL is the correct deployed portal origin and redeploy Vercel after adding the secret.
+3. Back Office → Client records → Create new client. Enter their name, email and country. If the staff member also has account creation permission, optionally create an initial Live or Demo account.
+4. The recipient opens the invitation and sets their own password. The invite-pending flag prevents ordinary client actions until setup completes. Later, use **Create account** on the client record to link more accounts.
+5. An Auth invitation may succeed even if optional initial account creation/audit recording fails; the portal reports that partial result without silently retrying the email. The staff member can create the account later.
+
+## 10. Admin email templates and integration settings
+
+Admin can edit, enable or disable seven plain-text transactional templates (welcome, live/demo account created, live approved/rejected, KYC verified/rejected). Events generate **Queued** messages in the Admin Email outbox using placeholders `{{client_name}}`, `{{account_name}}`, `{{account_type}}`, `{{portal_name}}`. The outbox does not deliver email automatically; a separate transactional mail sender is needed. Supabase Auth invitations and confirmation emails use the Auth SMTP configuration and Auth's separate templates.
+
+The Admin panel includes independently saved platform, mail server, payment and analytics configuration screens. They store only nonsecret configuration values in Supabase; provider credentials must be configured in the relevant server-side secret store. They do not connect to arbitrary endpoints, activate trading, process payments, send queued emails or transmit analytics events. Actual connectors must be implemented and tested for your chosen providers.
+
 ## Local development
 
 Install Node.js 24, extract the source, create `.env.local` from `.env.example`, then:
@@ -123,7 +154,7 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. Use a development Supabase project to avoid accidentally modifying a production database. `npm test` executes the access-control SQL in an isolated PostgreSQL-compatible PGlite database with mocked Supabase identity functions; it does not connect to your project. `npm run build` builds the Next.js application without requiring real credentials. After building, `npm run test:route` exercises the Next.js HTTP routes and SDK cookie integration against a local mock Auth/Data API. To test the actual service, configure a Supabase development project and exercise registration, email confirmation, document submission and manual review with synthetic files, and same-URL sign-in and permissions for all three roles, including Admin switching workspaces without signing out.
+Open http://localhost:3000. Use a development Supabase project to avoid accidentally modifying a production database. `npm test` executes the access-control SQL in an isolated PostgreSQL-compatible PGlite database with mocked Supabase identity functions; it does not connect to your project. `npm run build` builds the Next.js application without requiring real credentials. After building, `npm run test:route` exercises the Next.js HTTP routes and SDK cookie integration against a local mock Auth/Data API. Use synthetic client/document data for testing. To test the actual service, configure a Supabase development project and exercise registration, email confirmation, document submission and manual review with synthetic files, and same-URL sign-in and permissions for all three roles, staff invitations, password setup and Admin settings, including Admin switching workspaces without signing out.
 
 ## Features / limits
 
@@ -145,3 +176,6 @@ Official documentation:
 - https://supabase.com/docs/guides/storage/security/access-control
 - https://supabase.com/docs/guides/storage/buckets/creating-buckets
 - https://vercel.com/docs/functions/limitations
+
+- https://supabase.com/docs/reference/javascript/auth-admin-inviteuserbyemail
+- https://supabase.com/docs/guides/auth/auth-smtp

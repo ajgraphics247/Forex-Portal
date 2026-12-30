@@ -1,4 +1,4 @@
-import { supabaseServer, originFor, SetupError } from '../../../lib/supabase-server.mjs';
+import { supabaseServer, supabaseInviteAdmin, originFor, SetupError } from '../../../lib/supabase-server.mjs';
 export const dynamic='force-dynamic';
 export const runtime='nodejs';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store, max-age=0'}});
@@ -7,8 +7,9 @@ const emailOf=v=>text(v,254).toLowerCase();
 const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const validPassword=v=>typeof v==='string'&&v.length>=12&&v.length<=128;
 const workspaceRoles={client:'client','back-office':'back_office',admin:'admin'};
-const workspaceActions={client:new Set(['profile','account','request','ticket']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal']),admin:new Set(['profile','user-status','user-role'])};
+const workspaceActions={client:new Set(['profile','account','request','ticket']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client']),admin:new Set(['profile','user-status','user-role','staff-permissions','save-email-template','save-integration'])};
 // Default to the role returned by the verified database profile; explicit legacy requests still enforce exact role.
+const capabilityForAction={'request-status':'funding_review','review-live-account':'account_review','review-kyc':'kyc_review','reply':'support_manage','signal':'signals_manage','delete-signal':'signals_manage','staff-create-account':'account_create','invite-client':'client_create'};
 const workspaceOf=request=>new URL(request.url).searchParams.get('workspace')||'auto';
 const workspaceAllowed=workspace=>workspace==='auto'||Object.hasOwn(workspaceRoles,workspace);
 const resolvedWorkspace=(requested,role)=>{
@@ -31,8 +32,13 @@ async function verifiedUser(supabase){
  return data.user;
 }
 async function query(q){const {data,error}=await q;if(error)throw error;return data}
-async function getProfile(s,userId){return query(s.from('aj_profiles').select('id,email,name,country,role,status,created').eq('id',userId).maybeSingle())}
+async function getProfile(s,userId){return query(s.from('aj_profiles').select('id,email,name,country,role,status,created,invite_pending').eq('id',userId).maybeSingle())}
 // Explicit new columns make stale schemas fail closed instead of treating live applications as demo.
+async function getPermissions(s){
+ const perms=await query(s.rpc('aj_my_permissions'));
+ if(!Array.isArray(perms))throw new SetupError('Apply migration 0006_staff_permissions_and_settings.sql.');
+ return perms;
+}
 const typedColumns={
  aj_accounts:'id,user_id,label,currency,balance,created,account_type,status',
  aj_requests:'id,user_id,kind,amount,status,created,account_type',
@@ -62,8 +68,11 @@ export async function GET(request){
   const workspace=resolvedWorkspace(requested,profile.role);
   if(!workspace)return wrongWorkspace();
   if(profile.status!=='active')return json({profile,suspended:true,workspace});
+  if(profile.invite_pending)return json({profile,workspace,invitePending:true});
+  const permissions=await getPermissions(s);
   await verifyWorkspaceAccess(s,workspace,profile);
-  const result={identity:{email:profile.email,name:profile.name},profile,workspace};
+  if(workspace==='back-office'&&!permissions.length)return wrongWorkspace();
+  const result={identity:{email:profile.email,name:profile.name},profile,workspace,permissions};
   if(workspace==='client'){
    const [accounts,requests,tickets,signals,kycDocuments]=await Promise.all([
     listAll(()=>order(s,'aj_accounts').eq('user_id',profile.id)),
@@ -75,19 +84,28 @@ export async function GET(request){
    return json({...result,accounts,requests,tickets,signals,kycDocuments});
   }
   if(workspace==='back-office'){
-   const [users,accounts,requests,tickets,signals,kycDocuments]=await Promise.all([
-    listAll(()=>order(s,'aj_profiles').eq('role','client')),listAll(()=>order(s,'aj_accounts')),
-    listAll(()=>order(s,'aj_requests')),listAll(()=>order(s,'aj_tickets')),
-    query(order(s,'aj_signals').limit(100)),listAll(()=>order(s,'aj_kyc_documents').neq('status','Uploading'))
+   const has=(...keys)=>keys.some(k=>permissions.includes(k)), clientReaders=['client_view','client_create','account_create','account_review','kyc_review','funding_review','support_manage'];
+   const [users,accounts,requests,tickets,signals,kycDocuments,kycStatuses]=await Promise.all([
+    has(...clientReaders)?listAll(()=>order(s,'aj_profiles').eq('role','client')):[],
+    has('client_view','account_create','account_review')?listAll(()=>order(s,'aj_accounts')):[],
+    has('client_view','funding_review')?listAll(()=>order(s,'aj_requests')):[],
+    has('client_view','support_manage')?listAll(()=>order(s,'aj_tickets')):[],
+    has('client_view','signals_manage')?query(order(s,'aj_signals').limit(100)):[],
+    has('kyc_review')?listAll(()=>order(s,'aj_kyc_documents').neq('status','Uploading')):[],
+    has('client_view','account_review','kyc_review')?listAll(()=>s.rpc('aj_client_kyc_statuses').order('user_id')):[]
    ]);
    const map=new Map(users.map(u=>[u.id,u]));
    const names=rows=>rows.map(r=>({...r,name:map.get(r.user_id)?.name||'Client',email:map.get(r.user_id)?.email||''}));
-   return json({...result,signals,backOffice:{users,accounts:names(accounts),requests:names(requests),tickets:names(tickets),kycDocuments:names(kycDocuments)}});
+   return json({...result,signals,backOffice:{users,accounts:names(accounts),requests:names(requests),tickets:names(tickets),kycDocuments:names(kycDocuments),kycStatuses,invitesConfigured:Boolean(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)}});
   }
-  const [users,audit]=await Promise.all([
-   listAll(()=>order(s,'aj_profiles')),query(order(s,'aj_audit_log').limit(250))
+  const [users,audit,staffPermissions,templates,integrations,outbox]=await Promise.all([
+   listAll(()=>order(s,'aj_profiles')),query(order(s,'aj_audit_log').limit(250)),
+   listAll(()=>s.from('aj_staff_permissions').select('user_id,permissions,updated').order('user_id')),
+   query(s.from('aj_email_templates').select('*').order('title')),
+   query(s.from('aj_integrations').select('*').order('category')),
+   query(order(s,'aj_email_outbox').limit(100))
   ]);
-  return json({...result,admin:{users,audit}});
+  return json({...result,admin:{users,audit,staffPermissions,templates,integrations,outbox,invitesConfigured:Boolean(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)}});
  } catch(e){return fail(e)}
 }
 export async function POST(request){
@@ -130,12 +148,43 @@ export async function POST(request){
   if(!identity)return json({error:'Please sign in first.'},401);
   const profile=await getProfile(s,identity.id);
   if(!profile||profile.status!=='active')return json({error:'Active portal account required.'},403);
+  if(action==='complete-invite'){
+   if(profile.role!=='client'||!profile.invite_pending)return json({error:'No pending invitation.'},403);
+   if(!validPassword(data.password)||data.password!==data.confirmPassword)return json({error:'Enter matching passwords of 12–128 characters.'},400);
+   const {error:passwordError}=await s.auth.updateUser({password:data.password});
+   if(passwordError)return json({error:'Password setup failed. Try a stronger password.'},400);
+   const {error:completeError}=await s.rpc('aj_complete_invite');
+   if(completeError)throw completeError;
+   return json({ok:true});
+  }
+  if(profile.invite_pending)return json({error:'Finish setting your invitation password first.'},403);
   const workspace=resolvedWorkspace(requested,profile.role);
   if(!workspace)return wrongWorkspace();
   await verifyWorkspaceAccess(s,workspace,profile);
+  const permissions=await getPermissions(s);
+  if(workspace==='back-office'&&!permissions.length)return wrongWorkspace();
+  if(workspace==='back-office'&&capabilityForAction[action]&&!permissions.includes(capabilityForAction[action]))return json({error:'This Back Office permission is not assigned.'},403);
   if(!workspaceActions[workspace].has(action))return json({error:'This operation is not permitted in this workspace.'},403);
   const payload={...data};delete payload.action;
-  if(['account','request','ticket','review-live-account','request-status'].includes(action)){
+  if(action==='invite-client'){
+   const name=text(data.name,80),country=text(data.country,80),email=emailOf(data.email),type=data.initialAccount||'none',label=text(data.label,60)||(type==='live'?'Live USD account':'Demo USD account');
+   if(name.length<2||!country||!validEmail(email)||!['none','demo','live'].includes(type))return json({error:'Enter valid client details.'},400);
+   if(type!=='none'&&!permissions.includes('account_create'))return json({error:'Account creation permission is required for an initial account.'},403);
+   const existing=await query(s.from('aj_profiles').select('id').eq('email',email).limit(1));
+   if(existing.length)return json({error:'A client already uses this email. Link accounts from their existing client record.'},409);
+   const service=supabaseInviteAdmin();
+   const {data:invited,error:inviteError}=await service.auth.admin.inviteUserByEmail(email,{data:{name,country},redirectTo:originFor(request)+'/auth/callback'});
+   if(inviteError||!invited?.user?.id)return json({error:'Invitation could not be created. Verify the email is new and Supabase Auth SMTP is configured.'},400);
+   const id=invited.user.id, warnings=[];
+   const {error:auditError}=await s.rpc('aj_portal_action',{p_action:'staff-record-invite',p_payload:{id}});
+   if(auditError)warnings.push('Invitation created, but recording the invitation audit failed.');
+   if(type!=='none'){
+    const {error:accountError}=await s.rpc('aj_portal_action',{p_action:'staff-create-account',p_payload:{id,account_type:type,label}});
+    if(accountError)warnings.push('Invitation created, but the initial account was not created. Add the account later.');
+   }
+   return json({ok:true,clientId:id,warning:warnings.join(' ')},201);
+  }
+  if(['account','request','ticket','review-live-account','request-status','staff-create-account'].includes(action)){
    if(payload.account_type!==undefined&&!['demo','live'].includes(payload.account_type))return json({error:'Invalid account type.'},400);
    // The migration is transactional; verify its presence before any new-mode writes.
    await query(s.from('aj_accounts').select('account_type,status').limit(0));
