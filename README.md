@@ -2,6 +2,14 @@
 
 A white-and-blue Forex portal with independent Client, Back Office, and Admin workspaces. There is no public marketing website. Users sign in and register with Supabase Auth, and all portal data is persisted in Supabase PostgreSQL. This replaces the previous local SQLite backend. No real trading or payments are connected. Platform, payment and analytics integrations are saved configuration only. V9 sends transactional emails over SMTP once configured and explicitly enabled.
 
+## Version 10.1.0 — Admin mail server
+
+Back up the database. On V10 with migration 0008 applied, run only `supabase/migrations/0009_admin_smtp.sql` once in Supabase SQL Editor. Earlier versions need the missing numbered migrations in order. Deploy the updated source and lockfile with the existing server-only SUPABASE_SECRET_KEY (or legacy SUPABASE_SERVICE_ROLE_KEY). Keep CRON_SECRET for scheduled retries.
+
+In Admin → Mail server, set the provider hostname, TLS port, sender and credentials. Save with automatic delivery paused, send a test to your verified admin address, then enable automatic delivery and save. Queued messages become eligible for the next worker run. Back Office accounts cannot edit or retrieve this connection. Supabase Auth invitations and signup confirmations remain separate.
+
+Existing SMTP environment settings are the fallback until the first panel save. After that, change delivery settings in the panel. Leave both login fields blank to retain credentials on the same host and port. Saved credentials are encrypted on the server. An optional dedicated random SMTP_SETTINGS_KEY can be set before first save. Without it, the server derives a key from the existing service secret. Rotating the selected key or changing project URL requires re-entering SMTP details. The worker pauses if it cannot decrypt the settings.
+
 ## Version 10.0.0 — Email templates
 
 For V9 databases with migration 0007 installed, back up the database and run only `supabase/migrations/0008_email_editor.sql` once in Supabase SQL Editor. Deploy this project with its updated package-lock.json. Keep existing Supabase and SMTP settings. Older databases require the missing numbered migrations in order.
@@ -19,7 +27,7 @@ Click a variable to insert it at the cursor in the subject or message. The sampl
 3. Configure the mail variables in the next section. Send a test from Admin → Mail server before enabling delivery.
 4. Historical unsent notifications from V7/V8 are marked **Held**. Review and individually release them from Admin → Email outbox if appropriate; no surprise bulk sends to old recipients.
 
-### Configure SMTP for automatic client emails
+### Legacy SMTP environment fallback before the first panel save
 
 Use a transactional SMTP provider that permits your use case, with a verified sending address/domain. In Vercel → Project → Settings → Environment Variables add the following to **Production** (use separate test credentials and a separate database in Preview):
 
@@ -35,7 +43,7 @@ Use a transactional SMTP provider that permits your use case, with a verified se
 | CRON_SECRET | Generate a strong random secret of at least 32 characters; keep private |
 | SMTP_ENABLED | false until the test succeeds, then change to true |
 
-Never use NEXT_PUBLIC_ for these credentials, put them in the portal, commit secrets to GitHub, or share them in chat. Redeploy after changing variables. SMTP connections use TLS with certificate verification and authenticated Nodemailer, only ports 465/587, not port 25. Set your provider's domain verification/DNS records (SPF, DKIM and DMARC policy as appropriate).
+Never use NEXT_PUBLIC_ for these credentials, commit secrets to GitHub, or share them in chat. Redeploy after changing variables. SMTP connections use TLS with certificate verification and authenticated Nodemailer, only ports 465/587, not port 25. Set your provider's domain verification/DNS records (SPF, DKIM and DMARC policy as appropriate).
 
 Sign in as Admin, open **Mail server**, verify the displayed nonsecret settings and click **Send test to my email**. The test is sent only to the administrator's own verified email, even while automatic delivery is paused. Check your inbox/spam. Then change SMTP_ENABLED to true in Vercel and redeploy. The same SMTP provider may separately be configured in **Supabase Auth → SMTP Settings** for password, signup confirmation and invitation emails. Those are independent of the AJ Portal transactional templates.
 
@@ -68,7 +76,7 @@ There is one sign-in page and one portal URL for all roles. There is no Admin bu
 
 1. Sign in at https://supabase.com/dashboard and create a dedicated project for AJ Portal.
 2. Open **SQL Editor → New query**.
-3. Open the included file `supabase/migrations/0001_aj_portal.sql`. Copy its complete contents into the editor and click **Run** once. Next run `supabase/migrations/0002_separate_workspaces.sql`, then `supabase/migrations/0003_live_accounts.sql`, then `supabase/migrations/0004_admin_workspace_switch.sql`, then `supabase/migrations/0005_kyc_verification.sql`, then `supabase/migrations/0006_staff_permissions_and_settings.sql`, then `supabase/migrations/0007_smtp_delivery.sql`, then `supabase/migrations/0008_email_editor.sql`, each once in a new SQL query.
+3. Open the included file `supabase/migrations/0001_aj_portal.sql`. Copy its complete contents into the editor and click **Run** once. Next run `supabase/migrations/0002_separate_workspaces.sql`, then `supabase/migrations/0003_live_accounts.sql`, then `supabase/migrations/0004_admin_workspace_switch.sql`, then `supabase/migrations/0005_kyc_verification.sql`, then `supabase/migrations/0006_staff_permissions_and_settings.sql`, then `supabase/migrations/0007_smtp_delivery.sql`, then `supabase/migrations/0008_email_editor.sql`, then `supabase/migrations/0009_admin_smtp.sql`, each once in a new SQL query.
 4. In the project's **Connect** dialog or **Settings → API Keys**, copy the Project URL and **publishable** key (or the legacy anon key). Do not use secret or service_role keys. Ordinary sign-in and portal operations use the publishable key; only the optional staff client invitation endpoint requires a separate server-only secret key (see section 9).
 5. Under Authentication, enable email/password sign-ups and email confirmation. Supabase Auth creates each ordinary client profile automatically through the included database trigger.
 

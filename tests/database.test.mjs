@@ -395,3 +395,20 @@ test('HTML editor upgrade, permissions, event routing, escaping and claims',asyn
  for(let i=0;i<6;i++){msg=(await result('select public.aj_claim_email($1) as msg',[id]))[0].msg;if(msg?.id===row.id)break}
  assert.equal(msg.is_html,true);
 });
+test('SMTP storage is private and only the service can write for an active admin',async()=>{
+ await owner();await pg.exec(await readFile(new URL('../supabase/migrations/0009_admin_smtp.sql',import.meta.url),'utf8'));
+ const store=(who,v=null)=>result('select public.aj_store_smtp($1,$2,$3)',[who,'x'.repeat(100),v]);
+ for(const id of [staff,one,admin]){
+  await as(id);
+  await assert.rejects(()=>result('select public.aj_read_smtp()'),/permission denied/);
+  await assert.rejects(()=>store(admin),/permission denied/);
+  await assert.rejects(()=>result('select * from aj_private.smtp_settings'),/permission denied/);
+ }
+ await as(null,'service_role');
+ await assert.rejects(()=>store(staff),/Administrator/);
+ await store(admin);
+ const saved=(await result('select public.aj_read_smtp() as s'))[0].s;
+ assert.equal(saved.sealed,'x'.repeat(100));
+ await assert.rejects(()=>store(admin),/Settings changed/);
+ await store(admin,saved.updated);
+});

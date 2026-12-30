@@ -1,6 +1,7 @@
 import {cleanEmail} from '../../../lib/email-html.mjs';
 import { supabaseServer, supabaseInviteAdmin, originFor, SetupError } from '../../../lib/supabase-server.mjs';
-import {smtpConfig,smtpPublicStatus,sendTestEmail,classifySmtpError} from '../../../lib/smtp.mjs';
+import {adminSmtp,loadSmtp,saveSmtp,deliveryConfig} from '../../../lib/smtp-settings.mjs';
+import {sendTestEmail,classifySmtpError} from '../../../lib/smtp.mjs';
 import {scheduleMail,drainMailQueue} from '../../../lib/mail-worker.mjs';
 export const dynamic='force-dynamic';
 export const runtime='nodejs';
@@ -11,7 +12,7 @@ const emailOf=v=>text(v,254).toLowerCase();
 const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const validPassword=v=>typeof v==='string'&&v.length>=12&&v.length<=128;
 const workspaceRoles={client:'client','back-office':'back_office',admin:'admin'};
-const workspaceActions={client:new Set(['profile','account','request','ticket']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client']),admin:new Set(['profile','user-status','user-role','staff-permissions','save-email-template','save-integration','smtp-test','smtp-process','smtp-retry'])};
+const workspaceActions={client:new Set(['profile','account','request','ticket']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client']),admin:new Set(['profile','user-status','user-role','staff-permissions','save-email-template','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry'])};
 // Default to the role returned by the verified database profile; explicit legacy requests still enforce exact role.
 const capabilityForAction={'request-status':'funding_review','review-live-account':'account_review','review-kyc':'kyc_review','reply':'support_manage','signal':'signals_manage','delete-signal':'signals_manage','staff-create-account':'account_create','invite-client':'client_create'};
 const workspaceOf=request=>new URL(request.url).searchParams.get('workspace')||'auto';
@@ -109,7 +110,7 @@ export async function GET(request){
    query(s.from('aj_integrations').select('*').order('category')),
    query(s.from('aj_email_outbox').select('id,user_id,template_code,recipient,subject,body,is_html,status,created,attempts,next_attempt_at,last_attempt_at,sent_at,last_error').order('created',{ascending:false}).order('id',{ascending:false}).limit(100))
   ]);
-  return json({...result,admin:{users,audit,staffPermissions,templates,integrations,outbox,smtp:smtpPublicStatus(),invitesConfigured:Boolean(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)}});
+  return json({...result,admin:{users,audit,staffPermissions,templates,integrations,outbox,smtp:await adminSmtp(),invitesConfigured:Boolean(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)}});
  } catch(e){return fail(e)}
 }
 export async function POST(request){
@@ -174,17 +175,22 @@ export async function POST(request){
   if(workspace==='back-office'&&capabilityForAction[action]&&!permissions.includes(capabilityForAction[action]))return json({error:'This Back Office permission is not assigned.'},403);
   if(!workspaceActions[workspace].has(action))return json({error:'This operation is not permitted in this workspace.'},403);
   // These operations are Admin-only, with SQL-level authorization for retry and test.
+  if(action==='smtp-save'){
+   const issue=await saveSmtp(data,profile.id);
+   if(issue)return json({error:issue},400);
+   return json({ok:true,message:'Mail server settings saved.'});
+  }
   if(action==='smtp-test'){
-   const config=smtpConfig();
+   const config=await loadSmtp();
    if(!config.ready)return json({error:'Complete the server-side SMTP configuration first.'},400);
    const {data:recipient,error:reserveError}=await s.rpc('aj_reserve_smtp_test');
    if(reserveError)return json({error:reserveError.code==='P0001'?reserveError.message:'Could not reserve test email. Apply migration 0007.'},400);
-   try{await sendTestEmail(config,recipient);return json({ok:true,message:'SMTP accepted the test email. Check your verified Admin inbox.'});}
+   try{await sendTestEmail(await deliveryConfig(config),recipient);return json({ok:true,message:'SMTP accepted the test email. Check your verified Admin inbox.'});}
    catch(e){return json({error:classifySmtpError(e).error},502);}
   }
   if(action==='smtp-process'){
-   const config=smtpConfig();
-   if(!config.ready||!config.enabled)return json({error:'Configure SMTP and enable SMTP_ENABLED in Vercel first.'},400);
+   const config=await loadSmtp();
+   if(!config.ready||!config.enabled)return json({error:'Save a connection and enable automatic delivery in Mail server first.'},400);
    const counts=await drainMailQueue({limit:5});
    return json({ok:true,message:`Queue processed: ${counts.sent} accepted, ${counts.retry} retry scheduled, ${counts.failed} failed, ${counts.uncertain} needs review.`});
   }
@@ -195,7 +201,7 @@ export async function POST(request){
    scheduleMail();
    return json({ok:true,message:'Message queued for delivery when eligible.'});
   }
-  if(action==='save-integration'&&data.category==='mail')return json({error:'SMTP connection settings are managed in Vercel environment variables.'},400);
+  if(action==='save-integration'&&data.category==='mail')return json({error:'Use the Mail server form for SMTP settings.'},400);
   if(action==='save-email-template'){
    if(typeof data.body!=='string'||data.body.length>60000)return json({error:'Use up to 60,000 characters.'},400);
    const body=cleanEmail(data.body);
