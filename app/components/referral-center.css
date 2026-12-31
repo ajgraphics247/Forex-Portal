@@ -4,7 +4,7 @@
 .ref-summary .ref-stat{min-width:0}
 .ref-summary .ref-stat strong{overflow-wrap:anywhere;font-size:clamp(19px,2vw,27px)}
 .ref-invite-content{display:flex;gap:16px;align-items:flex-start}
-.ref-invite-icon{background:#e7f0ff;color:#1e59c9;border-radius:11px;padding:15px;display:grid;place-items:center;flex-shrink:0}
+.ref-invite-icon{background:color-mix(in srgb,var(--blue) 10%,white);color:var(--blue);border-radius:11px;padding:15px;display:grid;place-items:center;flex-shrink:0}
 .ref-invite-fields{flex:1;min-width:0}
 .ref-copy-label{font-size:13px;font-weight:600;color:#314968;display:flex;flex-direction:column;gap:8px;min-width:0}
 .ref-copy{display:flex;gap:8px;min-width:0}
@@ -48,7 +48,7 @@
 .ref-ib-rejection p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .ib-summary{grid-template-columns:repeat(3,minmax(0,1fr))}
 .ib-stat{text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:10px;font:inherit}
-.ib-stat.ib-active{border-color:#3472e5;background:#f3f7ff}
+.ib-stat.ib-active{border-color:var(--blue);background:color-mix(in srgb,var(--blue) 5%,white)}
 .ib-plan{min-width:180px;max-width:320px;max-height:120px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45}
 .ib-code{font-size:12px;white-space:nowrap}
 @media(max-width:640px){.ib-summary{grid-template-columns:1fr}}

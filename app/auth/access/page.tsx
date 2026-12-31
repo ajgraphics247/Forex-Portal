@@ -1,7 +1,9 @@
 'use client';
+import {Logo,useBrand} from '../../components/Branding';
 import {useEffect,useState} from 'react';
 
 export default function EmailAccess(){
+ const {company}=useBrand();
  const [link,setLink]=useState<{kind:string,token:string}|null>(null);
  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
  useEffect(()=>{
@@ -29,9 +31,9 @@ export default function EmailAccess(){
  }
  return <main className="auth-shell" style={{padding:18,background:'#f5f8fd'}}>
   <section className="auth-form" style={{background:'white',padding:28,borderRadius:16,width:'min(430px,90vw)',boxShadow:'0 10px 36px #18396112'}}>
-   <strong style={{color:'#235fd9'}}>AJ Portal</strong>
+   <Logo/>
    <h1>{link?label:'Open your email link'}</h1>
-   <p>{!link?'Open the complete link from your most recent email.':reset?'Choose a new password with 12 to 128 characters.':invite?'Continue to choose your client password.':'Confirm that you requested an AJ Portal account.'}</p>
+   <p>{!link?'Open the complete link from your most recent email.':reset?'Choose a new password with 12 to 128 characters.':invite?'Continue to choose your client password.':'Confirm that you requested an account with '+company+'.'}</p>
    {error&&<div role="alert" className="error">{error}</div>}
    {link&&<form className="form" onSubmit={apply}>
     {reset&&<><label>New password<input type="password" name="password" autoComplete="new-password" minLength={12} maxLength={128} required/></label>

@@ -1,8 +1,10 @@
 # AJ Portal — GitHub + Vercel + Supabase
 
+Apply supabase/migrations/0038_portal_branding.sql after 0037 and deploy this release. Full administrators can then open Admin → Portal settings → Company branding.
+
 See OPERATIONS.md for migration 0037, new editing permissions and the staff guide.
 
-A white-and-blue Forex portal with independent Client, Back Office, and Admin workspaces. There is no public marketing website. Users sign in and register with Supabase Auth, and all portal data is persisted in Supabase PostgreSQL. This replaces the previous local SQLite backend. No real trading or payments are connected. Platform, payment and analytics integrations are saved configuration only. V9 sends transactional emails over SMTP once configured and explicitly enabled.
+A customizable Forex portal with independent Client, Back Office, and Admin workspaces. There is no public marketing website. Users sign in and register with Supabase Auth, and all portal data is persisted in Supabase PostgreSQL. This replaces the previous local SQLite backend. No real trading or payments are connected. Platform, payment and analytics integrations are saved configuration only. V9 sends transactional emails over SMTP once configured and explicitly enabled.
 
 ## Version 10.20 — Referral program and configurable commissions
 

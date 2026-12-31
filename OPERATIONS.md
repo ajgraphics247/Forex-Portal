@@ -2,9 +2,20 @@
 
 ## One-time deployment
 
-For projects already on 0036, apply supabase/migrations/0037_portal_operations.sql once and deploy this release. The migration adds one settings record, a public country-list reader and permission-checked edit actions. No manual seed data or new environment variables are needed. Existing account, payment and user IDs are preserved.
+For projects already on 0036, apply supabase/migrations/0037_portal_operations.sql once before applying 0038. The migration adds one settings record, a public country-list reader and permission-checked edit actions. No manual seed data or new environment variables are needed. Existing account, payment and user IDs are preserved.
 
 **Access change:** All staff with the existing client_view permission gain profile correction and account label editing. Review the assignment under Admin → Back Office access before deployment. Revoke Client records from staff who should not have this access. No separate read-only client permission remains. Full administrators can switch into Back Office. Limited administrators need the corresponding Back Office controls.
+
+## Company branding
+
+After migration 0037, run supabase/migrations/0038_portal_branding.sql once and deploy the updated app. No new environment variables or storage bucket are needed.
+
+1. Sign in as a full administrator and open Admin → Portal settings → Company branding.
+2. Enter the company name and pick a theme color or paste its hex code. Light colors may be darkened for text and buttons to maintain contrast.
+3. Upload a horizontal logo up to 2 MB and a square favicon up to 1 MB. Use still PNG, JPG or WebP files up to 16 megapixels. These images are public. A logo replaces the header name, so include the name in the artwork if desired.
+4. Check the preview and click Save branding. Refresh other open tabs to see the change. To switch back, remove an image or choose Restore defaults and save again.
+
+Future changes need no SQL or deployment. Review saved email templates and the SMTP sender name separately when renaming the company.
 
 ## Routine data changes
 

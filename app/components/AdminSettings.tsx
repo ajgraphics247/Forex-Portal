@@ -1,4 +1,5 @@
 'use client';
+import {useBrand} from './Branding';
 import React,{useEffect,useRef,useState} from 'react';
 import './admin-settings.css';
 import {Mail,Save,ShieldCheck,LockKeyhole,Server,Info,Plus} from 'lucide-react';
@@ -78,7 +79,8 @@ export function IntegrationEditor({category,record,busy,onSave}:{category:Integr
 
 
 export function SmtpSettings({status:s={},busy,onSave,onTest,onProcess}:{status?:Row,busy:boolean,onSave:(v:Row)=>void,onTest:()=>void,onProcess:()=>void}){
- const initial={host:String(s.host||''),port:Number(s.port||587),fromName:String(s.fromName||'AJ Portal'),fromEmail:String(s.fromEmail||''),user:'',password:'',enabled:Boolean(s.enabled)};
+ const {company}=useBrand();
+ const initial={host:String(s.host||''),port:Number(s.port||587),fromName:String(s.fromName||company),fromEmail:String(s.fromEmail||''),user:'',password:'',enabled:Boolean(s.enabled)};
  const [form,set]=useState(initial);
  const changed=JSON.stringify(form)!==JSON.stringify(initial);
  const loginRequired=!s.hasLogin||form.host!==initial.host||form.port!==initial.port||!!form.user||!!form.password;
@@ -92,7 +94,7 @@ export function SmtpSettings({status:s={},busy,onSave,onTest,onProcess}:{status?
   <fieldset disabled={busy||!s.editable} style={{border:0,padding:0,minWidth:0,margin:0}} className="settings-fields">
    {field('host','SMTP host','smtp.example.com',253)}
    <label>Port and encryption<select value={form.port} onChange={e=>set({...form,port:Number(e.target.value)})}><option value={587}>587 — STARTTLS</option><option value={465}>465 — TLS</option></select></label>
-   {field('fromName','Sender name','AJ Portal',100)}
+   {field('fromName','Sender name',company,100)}
    {field('fromEmail','Sender email','support@example.com',254)}
    {field('user','SMTP username',loginRequired?'Provider username':'Saved username',320)}
    {field('password','SMTP password',loginRequired?'Password or app password':'••••••••••••',1024)}

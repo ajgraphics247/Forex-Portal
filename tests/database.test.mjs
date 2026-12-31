@@ -1188,3 +1188,32 @@ test('Portal operations preserve IDs, protect record edits and isolate public op
  await as(admin);await action('staff-permissions',{id:agent,permissions:['signals_manage']});
  await as(agent);await assert.rejects(()=>save('client-correction',edit),/permission/);
 });
+
+test('Branding is public, versioned, and editable only by full administrators',async()=>{
+ await owner();
+ const sql=await readFile(new URL('../supabase/migrations/0038_portal_branding.sql',import.meta.url),'utf8');
+ await pg.exec(sql);await pg.exec(sql);
+ const get=async()=> (await result('select public.aj_brand() as b'))[0].b;
+ const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+ const save=async(version,img=png,color='#047857')=>(await result("select public.aj_brand_save($1,'Sample Company',$2,$3,$3) as b",[version,color,img]))[0].b;
+ await as(null,'anon');
+ const initial=await get();
+ assert.equal(initial.company,'AJ Portal');
+ await assert.rejects(()=>save(initial.version),/permission/);
+ await as(one);
+ await assert.rejects(()=>save(initial.version),/administrator/);
+ await as(admin);
+ await assert.rejects(()=>save(initial.version,png,'red'),/check constraint/);
+ const updated=await save(initial.version);
+ assert.equal(updated.company,'Sample Company');assert.equal(updated.logo,true);
+ await assert.rejects(()=>save(initial.version),/Reload/);
+ await as(null,'anon');
+ assert.equal((await get()).color,'#047857');
+ assert.equal((await result("select public.aj_brand_image('icon',$1) as v",[updated.version]))[0].v,png);
+ await as(admin);
+ const kept=await save(updated.version,null);
+ assert.equal(kept.icon,true);
+ const clear=await save(kept.version,'');
+ assert.equal(clear.logo,false);assert.equal(clear.icon,false);
+ await owner();
+});

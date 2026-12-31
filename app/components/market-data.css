@@ -5,10 +5,10 @@
 .market-feed strong,.market-feed b{font-weight:650}
 .md-tools,.md-buttons,.market-feed button,.md-day,.md-tag{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .md-tools{justify-content:space-between;margin-bottom:12px}
-.md-tag{border-radius:20px;background:#eaf2ff;color:#174eb4;font-size:12px;font-weight:650;padding:6px 11px}
+.md-tag{border-radius:20px;background:color-mix(in srgb,var(--blue) 9%,white);color:var(--blue-dark);font-size:12px;font-weight:650;padding:6px 11px}
 .market-feed button,.market-feed select,.market-feed input{padding:9px 12px;background:white;border:1px solid #d7e1ee;border-radius:8px;color:#25436a;font-size:13px;min-height:40px;min-width:0;max-width:100%}
 .market-feed button{justify-content:center;font-weight:600}
-.market-feed button:hover{background:#edf4ff}
+.market-feed button:hover{background:color-mix(in srgb,var(--blue) 8%,white)}
 .md-quote,.md-event,.md-controls{display:grid;gap:12px;align-items:center}
 .md-quote{grid-template-columns:1.7fr 1fr .8fr 100px;padding:13px 12px;border-bottom:1px solid var(--line)}
 .md-quote>*{min-width:0}
@@ -17,7 +17,7 @@
 .md-label,.md-day{background:#f4f7fc;font-weight:650;color:#435e83;font-size:13px;border-radius:7px}
 .md-day{padding:11px 12px;margin:16px 0 0}
 .md-event{grid-template-columns:54px 80px 1fr;padding:15px 12px;border-bottom:1px solid var(--line)}
-.md-event span{font-size:12px;color:#2057ae;font-weight:650}
+.md-event span{font-size:12px;color:var(--blue-dark);font-weight:650}
 .md-controls{grid-template-columns:repeat(3,1fr) 1.5fr;margin-bottom:12px}
 .md-foot{margin-top:12px}
 .md-admin{padding:18px;border:1px solid var(--line);border-radius:12px;margin-bottom:16px}

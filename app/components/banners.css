@@ -5,7 +5,7 @@
 .bn-bar,.bn-actions,.bn-foot,.bn button,.bn summary,.bn-active{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .bn-bar,.bn-foot{justify-content:space-between}
 .bn button{justify-content:center;gap:7px;background:white;border:1px solid #d4dfed;color:#254264;font-size:14px;font-weight:600;padding:9px 15px;min-height:44px;border-radius:9px;transition:background .15s}
-.bn button:hover{background:#f0f5ff}
+.bn button:hover{background:color-mix(in srgb,var(--blue) 7%,white)}
 .bn button.primary{background:var(--blue);color:white;border-color:transparent}
 .bn button.primary:hover{background:var(--blue-dark)}
 .bn button.danger{color:#b12942}
@@ -21,7 +21,7 @@
 .bn-or:before,.bn-or:after{content:'';height:1px;background:var(--line);flex:1}
 .bn label.bn-upload{position:relative;justify-items:center;text-align:center;padding:18px 8px;border:1px dashed #91afe5;border-radius:10px;background:#f6f9ff;color:var(--blue-dark);gap:5px}
 .bn-upload input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
-.bn-upload:hover,.bn-upload:focus-within{outline:2px solid #8cb4ff}
+.bn-upload:hover,.bn-upload:focus-within{outline:2px solid color-mix(in srgb,var(--blue) 50%,white)}
 .bn-foot{grid-column:1/-1;border-top:1px solid var(--line);padding-top:18px}
 .bn-active{cursor:pointer;min-height:40px}
 .bn-active input{width:19px;height:19px;accent-color:var(--blue);margin:0}

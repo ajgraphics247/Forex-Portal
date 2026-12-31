@@ -249,9 +249,9 @@ function TemplateForm({template:t,busy,onSave,cancel,adminEmail}:Props&{template
   {testOnly(event)&&<div className="notice">Test only. Automatic delivery requires a connected trading platform. Never include passwords in emails.</div>}
   {design&&<div className="design-control">
     <button type="button" className="btn outline" disabled={busy} onClick={()=>{
-      if(changed&&!window.confirm('Replace the current draft with the AJ Portal design?'))return;
+      if(changed&&!window.confirm('Replace the current draft with the default email design?'))return;
       setSubject(design.subject);setBody(design.body);last.current='body';reset(n=>n+1);
-    }}>Load AJ Portal design</button>
+    }}>Load default design</button>
     <small>Preview the default subject and message. Save to apply.</small>
   </div>}
   {access&&<div className="notice">This account email stays enabled. Use Insert variable to add a link to selected text or a new link at the cursor. The preview uses example addresses.</div>}

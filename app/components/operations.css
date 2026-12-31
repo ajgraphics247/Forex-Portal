@@ -9,7 +9,7 @@
 .ops-extra .ops-form{max-width:640px;margin-top:12px}
 .ops-line{display:flex;gap:7px;align-items:center}
 .ops-line .btn{padding:10px;flex:none}
-.ops-message{white-space:pre-line;overflow-wrap:anywhere;display:block;margin-bottom:14px;padding:14px 16px;color:#163f7b;background:#edf5ff;border-radius:10px;border-left:3px solid var(--blue)}
+.ops-message{white-space:pre-line;overflow-wrap:anywhere;display:block;margin-bottom:14px;padding:14px 16px;color:#163f7b;background:color-mix(in srgb,var(--blue) 8%,white);border-radius:10px;border-left:3px solid var(--blue)}
 @media(min-width:800px){.ops-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 /* Keep the portal toolbar usable across client and staff workspaces. */
 @media(max-width:900px){
