@@ -1,6 +1,8 @@
 'use client';
 import React,{useEffect,useState} from 'react';
 import './client-profile.css';
+import TradeHistory from './TradeHistory';
+const historyTitle='Trading History and Performance';
 
 type Row=Record<string,any>;
 type Props={access:boolean,reload:()=>Promise<boolean>,broker?:boolean,client:Row,accounts:Row[],requests:Row[],tickets:Row[],kyc:string,sees:{accounts:boolean,requests:boolean,tickets:boolean},close:()=>void,actions:React.ReactNode};
@@ -119,7 +121,7 @@ export default function ClientProfile({access,reload,broker,client,accounts,requ
    <button className="tiny" autoFocus onClick={close}>Close</button>
   </header>
   <div className="cp-toolbar">
-   <nav className="preview-nav" aria-label="Client details">{['Overview','Trading','Funding','Support',bioTitle].map(t=><button key={t} aria-pressed={tab===t} className={tab===t?'active':''} onClick={()=>setTab(t)}>{t}</button>)}</nav>
+   <nav className="preview-nav" aria-label="Client details">{['Overview','Trading','Funding','Support',bioTitle,historyTitle].map(t=><button key={t} aria-pressed={tab===t} className={tab===t?'active':''} onClick={()=>setTab(t)}>{t}</button>)}</nav>
    {tab==='Overview'&&(sees.accounts||sees.requests)&&<select aria-label="Balance and funding scope" value={live?'live':'demo'} onChange={e=>setLive(e.target.value==='live')}><option value="live">Live totals</option><option value="demo">Demo totals</option></select>}
   </div>
   {tab==='Overview'&&<>
@@ -129,8 +131,9 @@ export default function ClientProfile({access,reload,broker,client,accounts,requ
   </>}
   {tab==='Trading'&&<>
    <h3>Trading accounts</h3>{table}
-   <p className="cp-note">MT4 and MT5 are not connected. Trade history, profit and margin data are unavailable.</p>
+   <p className="cp-note">MT4 and MT5 are not connected. See Trading History and Performance for imported reports.</p>
   </>}
+  {tab===historyTitle&&(access&&client.role==='client'?<TradeHistory id={client.id} accounts={accounts}/>:denied)}
   {tab==='Funding'&&(sees.requests?<List heads={['Request','Type','Amount','Status','Date']} rows={requests.map(r=>[r.kind,isLive(r)?'Live':'Demo',money(Number(r.amount)),r.status,day(r.created)])}/>:denied)}
   {tab==='Support'&&(sees.tickets?<List heads={['Subject','Status','Date','Reply']} rows={tickets.map(t=>[t.subject,t.status,day(t.created),t.reply||'—'])}/>:denied)}
   {tab===bioTitle&&(client.role==='client'?(access?<PersonalBio client={client} reload={reload}/>:denied):<Facts items={[['Full Name',client.name],['Email Address',client.email],['Country & City',[client.country,d.city].filter(Boolean).join(', ')],['Status',client.status]]}/>)}

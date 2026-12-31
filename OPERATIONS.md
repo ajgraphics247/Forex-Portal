@@ -51,3 +51,15 @@ Apply migration 0039 after 0038 and deploy the updated portal once. In Back Offi
 - Edit bio updates birth date, optional gender, nationality, occupation, experience and risk. Risk is manually classified. No existing clients receive an automatic risk rating.
 - Use Assign or Change manager to choose an active Back Office or Admin staff member. Assignment does not grant additional access.
 - Admins with User Management and Client Records can change client status through Edit bio. Only Active permits portal access. Reactivate inactive or blocked clients before promotion to staff.
+
+## Trading History and Performance
+
+Run migration 0040 after 0039 and deploy the new build. In Back Office, open a client's details and select Trading History and Performance. Staff with Client Records access can filter the report. Full administrators can use Import CSV in this tab. Imported trades are private reporting data. They never execute orders, update balances or feed the Overview cards.
+
+1. Choose Import CSV and download the template. Prepare one file per approved live or ready demo account. Use plain comma-separated UTF-8 text with these headings in order.
+
+       ticket,symbol,type,volume,open_price,sl,tp,pnl_usd,opened_utc,closed_utc
+
+2. Use unique ticket numbers within an account, Buy or Sell, decimal volume, prices and signed USD P/L with up to two decimal places. Omit currency symbols and grouping commas. S/L and T/P can be blank. Enter UTC dates as YYYY-MM-DD HH:MM. Leave closed_utc empty for open positions. Limit each file to 250 trades and 200 KB.
+3. Choose the destination account, review the account and row count, and confirm. Reimport the same ticket to update P/L or close a position. A report with an open row cannot reopen a closed ticket. Missing tickets are unchanged. Include closing rows explicitly. No automatic MT4 or MT5 synchronization is active.
+4. Filters use the UTC closing date for closed trades and opening date for open trades, inclusive of both endpoints. Open P/L is a snapshot. Charts and metrics use all matching closed trades across pages. Flat trades count in the win rate denominator. The chart ends at the latest matching close month and includes the five preceding calendar months. Hover or focus a bar to inspect its value.

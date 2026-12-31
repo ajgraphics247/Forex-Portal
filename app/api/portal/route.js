@@ -16,9 +16,9 @@ const emailOf=v=>text(v,254).toLowerCase();
 const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const validPassword=v=>typeof v==='string'&&v.length>=12&&v.length<=128;
 const workspaceRoles={client:'client','back-office':'back_office',admin:'admin'};
-const workspaceActions={client:new Set(['profile','account','request','ticket','notifications-read','ib-apply']),'back-office':new Set(['client-bio','profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client','verify-registration','review-registration','manual-verify','set-registration','ib-review','banner-save','banner-delete','client-correction','account-rename','signal-edit']),admin:new Set(['portal-options','method-layout','profile','admin-access','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','payment-methods','payment-method-add','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry','referral-settings','referral-review','referral-reconcile'])};
+const workspaceActions={client:new Set(['profile','account','request','ticket','notifications-read','ib-apply']),'back-office':new Set(['client-trades','client-bio','profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client','verify-registration','review-registration','manual-verify','set-registration','ib-review','banner-save','banner-delete','client-correction','account-rename','signal-edit']),admin:new Set(['portal-options','method-layout','profile','admin-access','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','payment-methods','payment-method-add','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry','referral-settings','referral-review','referral-reconcile'])};
 // Default to the role returned by the verified database profile; explicit legacy requests still enforce exact role.
-const capabilityForAction={'client-bio':'client_view','client-correction':'client_view','account-rename':'client_view','signal-edit':'signals_manage','banner-save':'ib_review','banner-delete':'ib_review','request-status':'funding_review','review-live-account':'account_review','review-kyc':'kyc_review','reply':'support_manage','signal':'signals_manage','delete-signal':'signals_manage','staff-create-account':'account_create','invite-client':'client_create','verify-registration':'registration_review','review-registration':'registration_review','manual-verify':'registration_review','set-registration':'registration_review','ib-review':'ib_review'};
+const capabilityForAction={'client-trades':'client_view','client-bio':'client_view','client-correction':'client_view','account-rename':'client_view','signal-edit':'signals_manage','banner-save':'ib_review','banner-delete':'ib_review','request-status':'funding_review','review-live-account':'account_review','review-kyc':'kyc_review','reply':'support_manage','signal':'signals_manage','delete-signal':'signals_manage','staff-create-account':'account_create','invite-client':'client_create','verify-registration':'registration_review','review-registration':'registration_review','manual-verify':'registration_review','set-registration':'registration_review','ib-review':'ib_review'};
 const workspaceOf=request=>new URL(request.url).searchParams.get('workspace')||'auto';
 const workspaceAllowed=workspace=>workspace==='auto'||Object.hasOwn(workspaceRoles,workspace);
 const resolvedWorkspace=(requested,role)=>{
@@ -169,7 +169,7 @@ export async function POST(request){
   const raw=await request.text();if(raw.length>262144)return json({error:'Request is too large.'},413);
   let data;try{data=JSON.parse(raw)}catch{return json({error:'Invalid JSON.'},400)}
   if(!data||typeof data!=='object'||Array.isArray(data))return json({error:'Invalid request.'},400);
-  if(raw.length>16384&&!['save-email-template','template-test'].includes(data.action))return json({error:'Request is too large.'},413);
+  if(raw.length>16384&&!['client-trades','save-email-template','template-test'].includes(data.action))return json({error:'Request is too large.'},413);
   const requested=workspaceOf(request);
   if(!workspaceAllowed(requested))return json({error:'Invalid workspace.'},400);
   const action=text(data.action,80),s=await supabaseServer(request);
@@ -273,6 +273,11 @@ export async function POST(request){
    const access=await getAdminAccess(s);
    const needed=action==='save-integration'?[data.category]:adminSections[action];
    if(['admin-access','portal-options'].includes(action)?!access.full:!needed?.some(k=>access.sections.includes(k)))return json({error:'Your Admin access does not include this section.'},403);
+  }
+  if(action==='client-trades'){
+   const {data:report,error}=await s.rpc('aj_client_trades',{target:data.id,account:data.account??null,items:data.items??null});
+   if(error)return json({error:error.code==='P0001'?error.message:error.code==='PGRST202'?'Install migration 0040 to enable trade history.':'Check trade dates, amounts and ticket numbers.'},400);
+   return json(report);
   }
   if(action==='client-bio'){
    const {data:bio,error}=await s.rpc('aj_client_bio',{target:data.id,changes:data.changes??null});

@@ -1247,3 +1247,30 @@ test('Client bio access, assignment, last sign-in, validation and status changes
  }
  assert.equal((await bio({previous:'active',version:b.version,manager:''})).manager,null);
 });
+
+test('Trade imports are scoped, audited, idempotent and isolated from balances',async()=>{
+ await owner();
+ const sql=await readFile(new URL('../supabase/migrations/0040_client_trades.sql',import.meta.url),'utf8');
+ await pg.exec(sql);await pg.exec(sql);
+ const id='55555555-0000-4000-8000-000000000097',agent='55555555-0000-4000-8000-000000000098';
+ for(const uid of [id,agent])await addUser(uid,uid+'@example.test','Trade Tester');
+ await as(id);await action('account',{account_type:'demo',label:'Check'});
+ const get=async()=> (await result('select * from public.aj_accounts where user_id=$1',[id]))[0];
+ const acc=await get();
+ const trades=async(items=null,uid=id)=>(await result('select public.aj_client_trades($1,$2,$3::jsonb) as v',[uid,acc.id,items&&JSON.stringify(items)]))[0].v;
+ const t={ticket:'85001',symbol:'XAUUSD',side:'Buy',volume:'0.50',price:'2650',pnl:620,opened:'2025-01-02T11:00Z'};
+ await assert.rejects(()=>trades(),/access/);
+ await as(admin);await action('staff-permissions',{id:agent,permissions:['client_view']});
+ await assert.rejects(()=>trades([t],one),/belonging/);
+ await assert.rejects(()=>trades([t,{...t,ticket:'2',volume:-1}]),/constraint/);
+ assert.equal((await trades()).rows.length,0);
+ assert.equal((await trades([t])).rows.length,1);
+ const closed={...t,pnl:300,closed:'2025-01-02T12:00Z'};
+ assert.equal((await trades([closed])).rows[0].pnl,300);
+ assert.equal((await trades([t])).rows[0].pnl,300);
+ assert.equal((await get()).balance,acc.balance);
+ assert.ok((await result("select * from public.aj_audit_log where action='client-trades' and target_id=$1",[acc.id])).length);
+ await as(agent);assert.equal((await trades()).rows.length,1);
+ await assert.rejects(()=>trades([t]),/administrator/);
+ await as(null,'anon');await assert.rejects(()=>trades(),/permission/);
+});
