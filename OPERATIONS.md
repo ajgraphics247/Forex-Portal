@@ -52,9 +52,9 @@ Apply migration 0039 after 0038 and deploy the updated portal once. In Back Offi
 - Use Assign or Change manager to choose an active Back Office or Admin staff member. Assignment does not grant additional access.
 - Admins with User Management and Client Records can change client status through Edit bio. Only Active permits portal access. Reactivate inactive or blocked clients before promotion to staff.
 
-## Trading History and Performance
+## Trading History
 
-Run migration 0040 after 0039 and deploy the new build. In Back Office, open a client's details and select Trading History and Performance. Staff with Client Records access can filter the report. Full administrators can use Import CSV in this tab. Imported trades are private reporting data. They never execute orders, update balances or feed the Overview cards.
+Run migration 0040 after 0039 and deploy the new build. In Back Office, open a client's details and select Trading History. Staff with Client Records access can filter the report. Full administrators can use Import CSV in this tab. Imported trades are private reporting data. They never execute orders, update balances or feed the Overview cards.
 
 1. Choose Import CSV and download the template. Prepare one file per approved live or ready demo account. Use plain comma-separated UTF-8 text with these headings in order.
 

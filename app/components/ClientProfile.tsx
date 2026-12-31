@@ -2,7 +2,7 @@
 import React,{useEffect,useState} from 'react';
 import './client-profile.css';
 import TradeHistory from './TradeHistory';
-const historyTitle='Trading History and Performance';
+const historyTitle='Trading History';
 
 type Row=Record<string,any>;
 type Props={access:boolean,reload:()=>Promise<boolean>,broker?:boolean,client:Row,accounts:Row[],requests:Row[],tickets:Row[],kyc:string,sees:{accounts:boolean,requests:boolean,tickets:boolean},close:()=>void,actions:React.ReactNode};
@@ -131,7 +131,7 @@ export default function ClientProfile({access,reload,broker,client,accounts,requ
   </>}
   {tab==='Trading'&&<>
    <h3>Trading accounts</h3>{table}
-   <p className="cp-note">MT4 and MT5 are not connected. See Trading History and Performance for imported reports.</p>
+   <p className="cp-note">MT4 and MT5 are not connected. See Trading History for imported reports.</p>
   </>}
   {tab===historyTitle&&(access&&client.role==='client'?<TradeHistory id={client.id} accounts={accounts}/>:denied)}
   {tab==='Funding'&&(sees.requests?<List heads={['Request','Type','Amount','Status','Date']} rows={requests.map(r=>[r.kind,isLive(r)?'Live':'Demo',money(Number(r.amount)),r.status,day(r.created)])}/>:denied)}

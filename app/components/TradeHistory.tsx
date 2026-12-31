@@ -1,6 +1,6 @@
 'use client';
 import React,{useEffect,useState} from 'react';
-import {analyze,filterTrades,header,parseReport} from '../../lib/trade-report.mjs';
+import {filterTrades,header,parseReport} from '../../lib/trade-report.mjs';
 import './trade-history.css';
 
 type Row=Record<string,any>;
@@ -16,39 +16,6 @@ async function report(id:string,account?:string,items?:Row[]){
  return data;
 }
 
-function Analytics({rows}:{rows:Row[]}){
- const a=analyze(rows);
- if(!a)return <p className="cp-note">No closed trades in this selection. Open positions are excluded from realized performance.</p>;
- const peak=Math.max(0,...a.months.map(m=>m.value)),low=Math.min(0,...a.months.map(m=>m.value));
- const span=peak-low,base=span?100*peak/span:50;
- const scale=span?100/span:0;
- const metrics=[['Best Trade',a.best],['Worst Trade',a.worst],['Gross Profit',a.profit],['Gross Loss',a.loss],['Average Trade Duration',Math.floor(a.duration/60)+'h '+a.duration%60+'m'],['Net Trading Profit',a.net]] as const;
- return <div className="th-analysis">
-  <div className="th-charts">
-   <div><h4>Trading performance</h4>
-    <div className="th-ring" style={{background:'conic-gradient(#16a34a '+a.rate+'%, #dd6063 0 '+(a.wins+a.losses)*100/a.total+'%, #ccd6e2 0)'}}>
-     <div><strong>{a.rate.toFixed(1)}%</strong>Win rate</div>
-    </div>
-    <div className="th-legend"><span>Wins {a.wins}</span><span>Losses {a.losses}</span>{a.flat>0&&<span>Flat {a.flat}</span>}</div>
-   </div>
-   <div><h4>Realized monthly P/L</h4>
-    <div className="th-bars">
-     <div className="th-axis" style={{top:base+'%'}}/>
-     {a.months.map(m=>{
-      const height=Math.abs(m.value)*scale;
-      const month=new Date(m.key+'-01T00:00:00Z').toLocaleString('en-US',{month:'short',timeZone:'UTC'});
-      return <div className="th-column" key={m.key} tabIndex={0} aria-label={m.key+' '+money(m.value)}>
-       <i style={{height:height+'%',top:(m.value>0?base-height:base)+'%',background:m.value<0?'#dd6063':'#16a34a'}}/>
-       <span>{month}</span><small>{m.key} · {money(m.value)}</small>
-      </div>
-     })}
-    </div>
-    <div className="th-range">{a.months[0].key} – {a.months[5].key} · USD</div>
-   </div>
-  </div>
-  <dl>{metrics.map(([k,v])=><div key={k}><dt>{k}</dt><dd className={typeof v==='number'?tone(v):''}>{typeof v==='number'?money(v):v}</dd></div>)}</dl>
- </div>
-}
 export default function TradeHistory({id,accounts}:{id:string,accounts:Row[]}){
  const [data,setData]=useState<Row|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [retry,setRetry]=useState(0),[busy,setBusy]=useState(false);
@@ -65,7 +32,7 @@ export default function TradeHistory({id,accounts}:{id:string,accounts:Row[]}){
  const ids=new Set(accounts.filter(a=>a.id===account||a.account_type===account).map(a=>a.id));
  const symbols=Array.from(new Set<string>(data.rows.filter((r:Row)=>ids.has(r.account_id)).map((r:Row)=>r.symbol))).sort();
  const rows:Row[]=filterTrades(data.rows,ids,symbol,status,from,to);
- // The trade RPC returns newest activity first. Keep all matches for analytics.
+ // The trade RPC returns newest activity first. Display the latest four matches.
  const latest=rows.slice(0,4);
  const eligible=accounts.filter(a=>a.account_type==='live'?a.status==='Approved':a.status==='Ready');
  function reset(next:string){setAccount(next);setSymbol('');setFrom('');setTo('');setStatus('')}
@@ -104,7 +71,5 @@ export default function TradeHistory({id,accounts}:{id:string,accounts:Row[]}){
      <tr><td colSpan={8}><b>{r.closed?'Closed':'Open'}</b> · {byId.get(r.account_id)?.label} · {stamp(r.opened)}{r.closed&&' → '+stamp(r.closed)}</td></tr>
     </React.Fragment>)}</tbody></table></div>}
   <p className="cp-note">Dates use the close time for completed trades and the opening time for open positions. Open P/L is the last imported value.</p>
-  <h3>Trading Performance &amp; Analytics</h3>
-  <Analytics rows={rows}/>
  </section>
 }
