@@ -1116,3 +1116,32 @@ test('Market data source switches require platform administrator access',async()
  assert.equal(config.calendar,false);
  await result("select public.aj_set_market_source('quotes',false)");
 });
+
+test('Market API settings are server-only, versioned and audited without credentials',async()=>{
+ await owner();
+ const migration=await readFile(new URL('../supabase/migrations/0036_market_api_settings.sql',import.meta.url),'utf8');
+ await pg.exec(migration);await pg.exec(migration);
+ const read=async()=> (await result('select public.aj_read_market_settings() as v'))[0].v;
+ const save=(uid,v,action)=>result("select public.aj_store_market_settings($1,'quotes',$2,$3,$4)",[uid,v,action,'sealed'.repeat(12)]);
+ await as(admin);
+ await assert.rejects(read,/permission/);
+ await assert.rejects(()=>result("select public.aj_set_market_source('quotes',true)"),/permission/);
+ await as(one);
+ await assert.rejects(read,/permission/);
+ await as(admin,'service_role');
+ const initial=await read();
+ await assert.rejects(()=>save(one,initial.quotes.version,'enable'),/administrator/);
+ await save(admin,initial.quotes.version,'save');
+ const saved=await read();
+ assert.equal(saved.quotes.enabled,false);assert.ok(saved.quotes.sealed);
+ assert.equal(saved.calendar.sealed,null);
+ await assert.rejects(()=>save(admin,initial.quotes.version,'enable'),/Reload/);
+ await save(admin,saved.quotes.version,'enable');
+ assert.equal((await read()).quotes.enabled,true);
+ await save(admin,(await read()).quotes.version,'disable');
+ assert.ok((await read()).quotes.sealed);
+ await save(admin,(await read()).quotes.version,'remove');
+ assert.equal((await read()).quotes.sealed,null);
+ await owner();
+ assert.equal((await result("select count(*) as n from public.aj_audit_log where action='market-source' and detail like '%sealed%'"))[0].n,0);
+});

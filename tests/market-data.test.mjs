@@ -30,3 +30,27 @@ test('External connection checks signed request, schema and freshness',async()=>
   assert.equal(validateFeed('calendar',{calendar:[{time:'2030-01-02T10:00:00Z',country:'GB',currency:'GBP',title:'Release'}]},Date.UTC(2029,11,31)).length,1);
  }finally{globalThis.fetch=old}
 });
+
+import {encrypt,decrypt,publicSettings,draft,destination,validateUrl} from '../lib/market-settings.mjs';
+test('Admin credentials are encrypted, scoped and redacted',()=>{
+ process.env.SUPABASE_SECRET_KEY='test-only-secret';
+ const value=draft({url:'https://api.example.com/quotes',auth:'bearer',key:'secret-token'});
+ const sealed=encrypt('quotes',value);
+ assert.equal(sealed.includes(value.key),false);
+ assert.deepEqual(decrypt('quotes',sealed),value);
+ assert.throws(()=>decrypt('calendar',sealed));
+ const result=publicSettings({quotes:{sealed},calendar:{}});
+ assert.equal(result.quotes.hasKey,true);
+ assert.equal(JSON.stringify(result).includes(value.key),false);
+ assert.equal(JSON.stringify(result).includes(sealed),false);
+ assert.equal(draft({...value,key:''},value).key,value.key);
+ assert.throws(()=>draft({...value,url:'https://another.example.com',key:''},value));
+ assert.throws(()=>draft({...value,auth:'x-api-key',key:''},value));
+ assert.equal(draft({...value,auth:'none'},value).key,'');
+});
+test('External provider destinations are public HTTPS endpoints only',async()=>{
+ for(const url of ['http://example.com','https://127.0.0.1','https://[::1]','https://localhost','https://api.example.com:444','https://user:pass@example.com','https://api.example.com/?api_key=abc'])assert.throws(()=>validateUrl(url));
+ const url='https://api.example.com/data';
+ for(const address of ['127.0.0.1','10.0.0.1','169.254.169.254','::1','::ffff:192.168.0.1'])await assert.rejects(()=>destination(url,async()=>[{address}]));
+ assert.equal((await destination(url,async()=>[{address:'8.8.8.8',family:4}])).family,4);
+});

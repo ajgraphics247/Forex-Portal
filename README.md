@@ -388,7 +388,7 @@ Apply migration 0033 after 0032 to move banner management to Back Office staff w
 
 ### Client market data
 
-1. Run supabase/migrations/0035_market_data.sql after migration 0034 in the Supabase SQL editor. Deploy this project to Vercel. No new keys are needed for free data.
+1. Run migration 0035 after 0034 if missing, then run supabase/migrations/0036_market_api_settings.sql once in the Supabase SQL editor. Deploy this project to Vercel. No new keys are needed for free data.
 2. Open the dashboard, Market watch and Economic calendar. Check the date on each price. The calendar defaults to the next 30 days in the browser time zone.
 3. Open Admin → Market data with Platform integration permission to manage the two feeds independently.
 
@@ -400,9 +400,10 @@ Upstreams are fetched server-side. See https://frankfurter.dev/ and the schedule
 
 Use an HTTPS data provider authorized for client display, or a server adapter that returns the JSON below. For APIs with other formats or authentication, translate them on the server before connecting. Do not place API keys in the URL, public environment variables, or frontend code.
 
-1. Set MARKET_QUOTES_URL and/or MARKET_CALENDAR_URL in the Vercel server environment. For bearer authentication, add MARKET_QUOTES_KEY and/or MARKET_CALENDAR_KEY. Redeploy. Endpoints are fixed by the operator. The browser never submits destination URLs or credentials.
-2. In Admin → Market data verify the host, use Test connection and then Enable external API for each desired feed. Activation validates the format again. Use free data switches back without deleting the environment settings.
-3. Each endpoint receives an HTTPS GET with optional Authorization bearer token. Return JSON directly without redirects, within 8.5 seconds and 3 MB. Limit each array to 2,000 items. Examples below illustrate the schema only. Use current, timezone-qualified timestamps.
+1. Open Admin → Market data with Platform integration permission. Choose Market Watch or Economic Calendar, enter a public HTTPS API URL (standard port 443), and choose Bearer token, X-API-Key header or No authentication. Put the raw token in API key without a Bearer prefix. Never include credentials in the URL. Private network addresses, IP literals and redirects are unsupported.
+2. Test connection checks the current form without saving it. Save settings stores a connection without switching away from free data. When already enabled, saving tests the new connection first. Save & enable tests and activates in one step. Failed tests keep the prior settings. Use free data turns off the external feed and retains its saved credentials. Remove clears the portal connection and switches to free data.
+3. Leave the key blank to keep the current one for the same saved URL and authentication method. To rotate it, enter a replacement. The settings use the existing server-only Supabase secret (SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY) for service access and encryption. Rotating that secret requires re-entry of both saved connections. The browser receives a saved-key indicator, never the stored key. Audit entries record the operation and feed. No separate market environment variables or redeployment are needed when changing providers.
+4. Previous environment-based feeds continue working while enabled until you replace them here. Existing environment credentials are never copied into the form. After moving to Admin, you may remove old market variables. Each configured endpoint receives an HTTPS GET. Return JSON directly without redirects, within 8.5 seconds and 3 MB. Limit each array to 2,000 items. Examples below illustrate the schema only. Use current, timezone-qualified timestamps.
 
 Quotes example
 

@@ -43,3 +43,19 @@
  .panel:has(>.market-feed) .panel-head{display:grid;grid-template-columns:minmax(0,1fr)}
  .panel:has(>.market-feed) .search,.panel:has(>.market-feed) .search input{min-width:0;width:100%}
 }
+.md-inputs{display:grid;grid-template-columns:1fr 1fr;gap:14px;min-width:0;padding:0;margin:16px 0 10px;border:0}
+.md-inputs label{display:grid;gap:6px;font-size:13px;font-weight:650;min-width:0}
+.md-inputs label:first-child{grid-column:1/-1}
+.md-inputs input,.md-inputs select{width:100%;min-height:44px;font-size:15px;font-weight:400}
+.md-admin .md-security{margin:10px 0 18px}
+.md-security svg{display:inline;vertical-align:text-bottom;margin-right:4px}
+.md-admin div[role=status]:not(:empty){margin-top:12px;color:#09624c;font-weight:600}
+@container(max-width:540px){
+ .md-inputs{grid-template-columns:minmax(0,1fr)}
+ .md-inputs input,.md-inputs select{font-size:16px}
+ .md-admin{padding:12px}
+}
+@media(max-width:470px){
+ .main-wrap:has(.md-admin) .topbar .btn{font-size:12px;padding-inline:8px}
+ .main-wrap:has(.md-admin) .topbar .breadcrumb{display:none}
+}

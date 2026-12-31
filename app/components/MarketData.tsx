@@ -1,11 +1,11 @@
 'use client';
 import {useEffect,useState} from 'react';
-import {RefreshCw,CalendarDays,Radio,ChevronRight} from 'lucide-react';
+import {RefreshCw,CalendarDays,Radio,Save,LockKeyhole} from 'lucide-react';
 import './market-data.css';
 type Row=Record<string,any>;
 type Kind='quotes'|'calendar';
-async function request(kind:string,action?:string){
- const response=await fetch('/api/market-data?kind='+kind,action?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,action})}:{cache:'no-store'});
+async function request(kind:string,action?:string,fields:Row={}){
+ const response=await fetch('/api/market-data?kind='+kind,action?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...fields,kind,action})}:{cache:'no-store'});
  const result=await response.json();
  if(!response.ok)throw Error(result.error||'Feed unavailable.');
  return result;
@@ -96,27 +96,53 @@ function Releases({rows}:{rows:Row[]}){
  </>
 }
 export function MarketSettings(){
- const {data,error,setData,refresh}=useFeed('settings');
- const [msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
- async function change(kind:Kind,action:string){
-  setBusy(true);setMsg('');
-  try{const r=await request(kind,action);if(r.settings)setData(r.settings);setMsg(r.message)}
-  catch(e:any){setMsg(e.message||'Connection failed.')}finally{setBusy(false)}
- }
+ const {data,error,refresh}=useFeed('settings');
  return <div className="market-feed">
  {error?<p role="alert">{error} <button onClick={refresh}>Retry</button></p>:!data?<p>Loading sources…</p>:<>
- {(['quotes','calendar'] as const).map(kind=>{
- const item=data[kind],key=kind==='quotes'?'MARKET_QUOTES':'MARKET_CALENDAR';
- return <section className="md-admin" key={kind}>
- <div className="md-tools"><strong>{kind==='quotes'?'Market Watch':'Economic Calendar'}</strong><span className="md-tag">{item.enabled?'External API':'Free data'}</span></div>
- <p>{kind==='quotes'?'Free data includes daily FX, gold and Bitcoin reference rates.':'Free data includes scheduled US economic releases.'}</p>
- <p>{item.host?'Configured host: '+item.host:'To connect a compatible HTTPS feed, set '+key+'_URL in Vercel and redeploy.'} Use {key}_KEY for an optional bearer token.</p>
- <div className="md-buttons"><button disabled={busy||!item.host} onClick={()=>change(kind,'test')}><Radio size={16}/>Test connection</button>
- <button disabled={busy||(!item.enabled&&!item.host)} onClick={()=>change(kind,item.enabled?'disable':'enable')}>{item.enabled?'Use free data':'Enable external API'}<ChevronRight size={16}/></button></div>
- </section>
- })}
- <p role="status">{busy?'Checking settings…':msg}</p>
- <small>Activation checks the response format. If the external feed fails, clients see labeled free data. See the README for the JSON format and refresh intervals.</small>
+ {(['quotes','calendar'] as const).map(kind=><SourceForm key={kind} kind={kind} initial={data[kind]}/>)}
+ <small>External feeds must match the portal JSON format in the README. Clients see labeled free data if an external feed fails.</small>
  </>}
  </div>
+}
+function SourceForm({kind,initial}:{kind:Kind,initial:Row}){
+ const [item,setItem]=useState(initial),[url,setUrl]=useState<string>(initial.url),[auth,setAuth]=useState<string>(initial.auth);
+ const [key,setKey]=useState(''),[msg,setMsg]=useState(''),[problem,setProblem]=useState(''),[busy,setBusy]=useState('');
+ const keep=item.hasKey&&url.trim()===item.url&&auth===item.auth;
+ const name=kind==='quotes'?'Market Watch':'Economic Calendar';
+ function clear(){setProblem('');setMsg('')}
+ async function change(action:string){
+  if(busy)return;
+  if(action==='remove'&&!confirm('Remove the saved '+name+' connection and use free data?'))return;
+  setBusy(action);clear();
+  try{
+   const fields=['disable','remove'].includes(action)?{}:{url,auth,key:auth==='none'?'':key};
+   const r=await request(kind,action,{...fields,version:item.version});
+   if(r.item){
+    setItem(r.item);setKey('');setAuth(r.item.auth);setUrl(r.item.url);
+   }
+   setMsg(r.message)
+  }catch(e:any){setProblem(e.message||'Connection failed.')}finally{setBusy('')}
+ }
+ return <form aria-label={name} className="md-admin" autoComplete="off" onSubmit={e=>{e.preventDefault();void change('save')}}>
+ <div className="md-tools"><strong>{name}</strong><span className="md-tag">{item.enabled?'External API':'Free data'}</span></div>
+ <p>{kind==='quotes'?'Free data includes daily FX, gold and Bitcoin reference rates.':'Free data includes scheduled US economic releases.'}</p>
+ {item.reset&&<p role="alert">Server credentials changed. Re-enter the full connection or remove it.</p>}
+ {item.legacy&&<p>Legacy server settings exist. Saving here replaces them for this feed.</p>}
+ <fieldset disabled={!!busy} className="md-inputs">
+ <label>API URL<input type="url" required maxLength={2048} placeholder={'https://api.example.com/'+kind} value={url} onChange={e=>{setUrl(e.target.value);clear()}}/></label>
+ <label>Authentication<select value={auth} onChange={e=>{setAuth(e.target.value);setKey('');clear()}}>
+ <option value="bearer">Bearer token</option><option value="x-api-key">X-API-Key header</option><option value="none">No authentication</option>
+ </select></label>
+ {auth!=='none'&&<label>API key<input type="password" autoComplete="new-password" required={!keep} maxLength={2048} placeholder={keep?'Saved · Leave blank to keep':'Enter API key'} value={key} onChange={e=>{setKey(e.target.value);clear()}}/></label>}
+ </fieldset>
+ <small className="md-security"><LockKeyhole size={15}/> Keys are encrypted. Keep credentials out of the URL. Changing the URL or authentication requires a new key unless authentication is off.</small>
+ <div className="md-buttons">
+ <button type="button" disabled={!!busy} onClick={()=>change('test')}><Radio size={16}/>Test connection</button>
+ <button type="submit" disabled={!!busy}><Save size={16}/>Save settings</button>
+ {item.saved&&<button type="button" disabled={!!busy} onClick={()=>change('remove')}>Remove</button>}
+ {item.enabled?<button type="button" disabled={!!busy} onClick={()=>change('disable')}>Use free data</button>:<button type="button" disabled={!!busy} onClick={()=>change('enable')}>Save &amp; enable</button>}
+ </div>
+ {problem&&<p role="alert">{problem}</p>}
+ <div role="status">{busy?'Working…':msg}</div>
+ </form>
 }
