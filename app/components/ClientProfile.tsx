@@ -99,10 +99,21 @@ export default function ClientProfile({access,reload,broker,client,accounts,requ
  // Account-linked approvals already update the balance. Legacy demo adjustments do not.
  const adjustment=live?0:approved.filter(r=>!r.account_id).reduce((n,r)=>n+(r.kind==='Deposit'?1:-1)*Number(r.amount),0);
  const balance=accounts.filter(a=>isLive(a)===live).reduce((n,a)=>n+Number(a.balance),adjustment);
+ const scopedAccounts=accounts.filter(a=>isLive(a)===live);
+ const scopedRequests=requests.filter(r=>isLive(r)===live);
  const stats=[
   ['Total Balance',sees.accounts?money(balance):'Restricted'],['Total Equity','—'],['Floating P/L','—'],
   ['Total Deposits',sees.requests?money(total('Deposit')):'Restricted'],['Total Withdrawals',sees.requests?money(total('Withdrawal')):'Restricted'],['Realized P/L','—'],
-  ['Used Margin','—'],['Free Margin','—'],['Margin Level','—']
+  ['Used Margin','—'],['Free Margin','—'],['Margin Level','—'],
+  ['Net Funding',sees.requests?money(total('Deposit')-total('Withdrawal')):'Restricted'],
+  ['Approved Deposits',sees.requests?String(approved.filter(r=>r.kind==='Deposit').length):'Restricted'],
+  ['Approved Withdrawals',sees.requests?String(approved.filter(r=>r.kind==='Withdrawal').length):'Restricted'],
+  ['Total Trading Accounts',sees.accounts?String(scopedAccounts.length):'Restricted'],
+  ['Approved / Ready Accounts',sees.accounts?String(scopedAccounts.filter(a=>a.status==='Approved'||a.status==='Ready').length):'Restricted'],
+  ['Rejected Accounts',sees.accounts?String(scopedAccounts.filter(a=>a.status==='Rejected').length):'Restricted'],
+  ['Funding Requests',sees.requests?String(scopedRequests.length):'Restricted'],
+  ['Rejected Funding Requests',sees.requests?String(scopedRequests.filter(r=>r.status==='Rejected').length):'Restricted'],
+  ['Support Tickets',sees.tickets?String(tickets.length):'Restricted']
  ];
  const member=new Date(client.created);
  const role=client.role!=='client'?(client.role==='admin'?'Admin':'Back Office'):broker?'Introducing Broker':broker===false?'Retail Trader':'Client';
@@ -126,7 +137,6 @@ export default function ClientProfile({access,reload,broker,client,accounts,requ
   </div>
   {tab==='Overview'&&<>
    <dl className="cp-stats">{stats.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-   <h3>Trading accounts</h3>{table}
    <p className="cp-note">{!live&&'Demo funds are virtual. '}Totals include approved funding only. A dash means trading data is unavailable.</p>
   </>}
   {tab==='Trading'&&<>
