@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-import {ExternalLink,RefreshCw} from 'lucide-react';
+import {RefreshCw} from 'lucide-react';
 import './market-data.css';
 
 const instruments=[
@@ -42,7 +42,7 @@ function ProviderFrame({kind,options,height}:{kind:'events'|'market-overview',op
  return <div className="market-feed">
   <Feed key={src+':'+attempt} src={src} label={label} height={height}/>
   <div className="market-tools">
-   <a href={url} target="_blank" rel="noopener noreferrer">{label} by TradingView <ExternalLink size={14}/></a>
+   <a href={url} target="_blank" rel="noopener noreferrer">{label} by TradingView</a>
    <button type="button" onClick={()=>retry(n=>n+1)}><RefreshCw size={15}/> Reload</button>
   </div>
  </div>
