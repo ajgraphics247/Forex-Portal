@@ -1,5 +1,7 @@
 # AJ Portal — GitHub + Vercel + Supabase
 
+See OPERATIONS.md for migration 0037, new editing permissions and the staff guide.
+
 A white-and-blue Forex portal with independent Client, Back Office, and Admin workspaces. There is no public marketing website. Users sign in and register with Supabase Auth, and all portal data is persisted in Supabase PostgreSQL. This replaces the previous local SQLite backend. No real trading or payments are connected. Platform, payment and analytics integrations are saved configuration only. V9 sends transactional emails over SMTP once configured and explicitly enabled.
 
 ## Version 10.20 — Referral program and configurable commissions
@@ -90,7 +92,7 @@ If migrations through 0014 are installed, run only `supabase/migrations/0015_pay
 
 On V10.5 or V10.5.2 with 0013 installed, back up the database and run only `supabase/migrations/0014_template_categories.sql` once in Supabase SQL Editor. Then deploy the updated project. Earlier databases require the missing numbered migrations in order.
 
-In V10.6.2, open Admin → Email templates to search or expand a category in the compact sidebar. Add category creates an empty category. The portal no longer offers category editing or deletion. Existing names and assignments are preserved. No additional SQL is needed after 0014.
+In V10.6.2, open Admin → Email templates to search or expand a category in the compact sidebar. Add category creates an empty category. Use Manage email categories to rename a category or move its templates before removing it. Existing names and assignments are preserved. No additional SQL is needed after 0014.
 
 Select any template and use Move template to change its category immediately. This leaves the subject, design, status, event and unsaved message edits alone. New templates have a Category selector separate from Send when. Categories organize the list only. They never change delivery or trigger mail. Changes are restricted to active admins and logged.
 
@@ -213,7 +215,7 @@ Event handlers trigger prompt background processing after the API response; the 
 
 ### Previous settings layout fix (V8)
 
-The V8 update fixed the styling of Email Templates, the integration pages, Back Office permission controls, and the read-only client preview. V8 had no new database changes; V9 requires the new 0007 migration. Commit the complete extracted source to your existing repository, including the new `app/components/admin-settings.css` file, the updated `app/components/AdminSettings.tsx`, `app/components/PortalWorkspace.tsx`, and `app/globals.css` (the settings styles moved out of globals.css). Allow Vercel to finish the new production deployment, then reload the portal. Provider connections other than configured SMTP remain inactive.
+The V8 update fixed the styling of Email Templates, the integration pages, Back Office permission controls, and the client workspace. V8 had no new database changes; V9 requires the new 0007 migration. Commit the complete extracted source to your existing repository, including the new `app/components/admin-settings.css` file, the updated `app/components/AdminSettings.tsx`, `app/components/PortalWorkspace.tsx`, and `app/globals.css` (the settings styles moved out of globals.css). Allow Vercel to finish the new production deployment, then reload the portal. Provider connections other than configured SMTP remain inactive.
 
 ## Upgrade an installation older than V7
 
@@ -227,7 +229,7 @@ The V8 update fixed the styling of Email Templates, the integration pages, Back 
 | URL | Role | Controls |
 | --- | --- | --- |
 | `/` | Client | KYC document submissions, Live applications, demo accounts, funding and support, signals and profile |
-| `/` | Back Office | Selected permissions: read-only client previews, client invitations, linked accounts, KYC and operational reviews |
+| `/` | Back Office | Selected permissions: editable client records, client invitations, linked accounts, KYC and operational reviews |
 | `/` | Administrator | Granular staff access, client/staff status, email templates/outbox, integration settings and audit log |
 
 There is one sign-in page and one portal URL for all roles. There is no Admin button or staff workspace selector on the Client dashboard. The administrator can use **Switch to Back Office** and **Switch to Admin** in the sidebar without signing out or changing the URL. The administrator retains their identity, with separate operational and administrative API controls. Regular Back Office staff cannot enter Admin or grant roles/manage account access. Clients see only their own workspace and records. The audit log records staff/admin operations and KYC decisions from the corresponding migrations onward, including live application reviews after 0003. Migration 0004 records both the actual actor role and the operational workspace in the audit log, including Admin-performed Back Office actions.
@@ -323,7 +325,7 @@ After Vercel gives you a deployment URL, open the Supabase project's Authenticat
 
 In Admin → Back Office access, assign or edit permissions for a dedicated, active, email-confirmed registered account. Existing clients with accounts, requests, tickets or KYC documents cannot be promoted. The database checks these permissions independently of the UI.
 
-- Client directory & preview: read-only client profile, account, balance, request and support views, plus KYC status; never impersonates the client. KYC file access requires the separate KYC review grant.
+- Client records: edit contact details and account names, inspect balances, requests, support and KYC status; never impersonates the client. KYC file access requires the separate KYC review grant.
 - Create clients: invite a new email address to join AJ Portal.
 - Create trading accounts: link a Demo or Pending Live account to an existing active client. No real broker account or balance is created.
 - Account review, KYC review, funding review, support management and demo signals are separately assignable.

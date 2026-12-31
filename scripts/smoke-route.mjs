@@ -38,6 +38,7 @@ const mock=createServer(async(req,r)=>{
   if(body.email==='unknown@example.invalid')return res(r,{msg:'Missing'},404);
   return res(r,{...user,id:body.type==='invite'?invitedId:uid,email:body.email,hashed_token:body.type+'a'.repeat(50),verification_type:body.type});
  }
+ if(u.pathname==='/rest/v1/rpc/aj_portal_options')return res(r,{countries:['Pakistan','Other']});
  if(u.pathname==='/rest/v1/rpc/aj_access_template'){
   const key={email_verification:'verification_link',password_reset:'password_reset_link',client_invitation:'invitation_link',password_changed:'portal_link'}[body.p_code];
   return res(r,{name:'Test Client',subject:'Custom '+body.p_code+' {{first_name}}',body:'<a href="{{'+key+'}}">Continue</a>'});
@@ -61,6 +62,8 @@ const mock=createServer(async(req,r)=>{
  }
  if(u.pathname.startsWith('/rest/v1/')){
   if(req.headers.authorization!=='Bearer '+jwt)return res(r,{code:'42501',message:'Not authenticated'},403);
+  if(u.pathname==='/rest/v1/aj_promotional_banners')return res(r,[]);
+  if(u.pathname==='/rest/v1/rpc/aj_manage_operations')return res(r,null);
   if(u.pathname==='/rest/v1/rpc/aj_reserve_template_test')return res(r,null);
   if(u.pathname==='/rest/v1/rpc/aj_save_template')return res(r,null);
   if(u.pathname==='/rest/v1/rpc/aj_staff_client_access')return res(r,profile.status==='active'&&['admin','back_office'].includes(profile.role));
@@ -262,6 +265,10 @@ try{
  assert.equal((await call('POST',{...rejection,status:'Approved',expectedStatus:'Rejected'},'auto')).status,200);
  assert.deepEqual(registrationDecision,{p_target:invitedId,p_status:'Approved',p_reason:null,p_expected_status:'Rejected'});
  staffPermissions=['client_view'];
+ assert.equal((await call('POST',{action:'client-correction'},'auto')).status,200);
+ assert.equal((await call('POST',{action:'account-rename'},'auto')).status,200);
+ assert.equal((await call('POST',{action:'signal-edit'},'auto')).status,403);
+ assert.equal((await call('POST',{action:'portal-options'},'auto')).status,403);
  assert.equal((await call('POST',rejection,'auto')).status,403);
  assert.equal((await call('POST',{action:'verify-registration',id:invitedId},'auto')).status,403);
  const preview=await call('GET',undefined,'auto');assert.equal(preview.status,200);assert.deepEqual(preview.data.permissions,['client_view']);assert.ok(preview.data.backOffice.accounts.length);assert.equal(preview.data.backOffice.kycDocuments.length,0);assert.equal((await fetch(base+'/api/kyc?document='+docId+'&workspace=back-office',{headers:authHeaders()})).status,403);
@@ -299,6 +306,7 @@ try{
  assert.equal((await call('POST',grant,'auto')).status,200);
  assert.deepEqual(adminGrant,{p_target:invitedId,p_sections:['email_templates'],p_permissions:['kyc_review']});
  adminAccess={full:false,sections:['email_templates']};
+ assert.equal((await call('POST',{action:'portal-options'},'auto')).status,403);
  assert.equal((await call('GET',undefined,'auto')).data.admin.access.full,false);
  assert.equal((await call('GET',undefined,'auto')).data.admin.referrals,null);
  assert.equal((await call('POST',{action:'referral-settings',enabled:true,milestone:'kyc',reward:'10.00'},'admin')).status,403);

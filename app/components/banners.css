@@ -59,20 +59,3 @@
  .bn-art small,.bn-art span{font-size:11px;padding:4px 6px}
 }
 
-/* Keep the portal toolbar usable alongside the banner workspace. */
-@media(max-width:900px){
- .main-wrap:has(.bn) .topbar .breadcrumb{display:none}
-}
-@media(max-width:500px){
- .main-wrap:has(.bn) .topbar:has(.staff-type-filter){height:108px;padding:0 12px 49px;gap:4px}
- .main-wrap:has(.bn) .topbar .staff-type-filter{position:absolute;bottom:9px;left:12px;right:12px}
- .main-wrap:has(.bn) .staff-type-filter select{width:100%;max-width:none}
- .main-wrap:has(.bn) .staff-type-filter label{display:block}
- .main-wrap:has(.bn) .topbar .top-actions{gap:4px}
- .main-wrap:has(.bn) .topbar .btn{padding:8px 10px;font-size:13px;min-height:39px}
-}
-@media(max-width:389px){
- .main-wrap:has(.bn,.market-feed) .topbar:has(.client-top-actions){height:108px;padding:0 12px 49px}
- .main-wrap:has(.bn,.market-feed) .topbar .account-switch{position:absolute;bottom:7px;left:12px;right:12px}
- .main-wrap:has(.bn,.market-feed) .topbar .account-switch button{flex:1}
-}

@@ -1,0 +1,33 @@
+# AJ Portal · Staff guide
+
+## One-time deployment
+
+For projects already on 0036, apply supabase/migrations/0037_portal_operations.sql once and deploy this release. The migration adds one settings record, a public country-list reader and permission-checked edit actions. No manual seed data or new environment variables are needed. Existing account, payment and user IDs are preserved.
+
+**Access change:** All staff with the existing client_view permission gain profile correction and account label editing. Review the assignment under Admin → Back Office access before deployment. Revoke Client records from staff who should not have this access. No separate read-only client permission remains. Full administrators can switch into Back Office. Limited administrators need the corresponding Back Office controls.
+
+## Routine data changes
+
+| Where | What to do |
+|---|---|
+| Admin → Portal settings | Full administrators can set a dashboard announcement, Support email and phone, country choices and separate identity/address instructions. Save once. Clear optional fields to remove them or restore built-in KYC guidance. Country choices appear at registration, invitation and profile editing. They do not enforce geographic eligibility. |
+| Admin → Payment integration | Add payment methods, enable deposits or withdrawals, and use Rename or reorder to change labels and order. Names appear on historical requests too. For a different service, add a new method and disable the previous one. Save each form before leaving. |
+| Admin → Email templates | Create, edit, test or move templates. Manage email categories allows renaming and removing a category after choosing where its templates go. Save any message edits first. |
+| Admin → Back Office access | Assign or revoke permissions for registered, verified users. Client records, new accounts, IB reviews, registration, KYC, funding, signals and support use separate permissions. |
+| Admin → Mail server / Email outbox | Configure SMTP, test delivery and retry eligible messages. |
+| Admin → Market data | Configure, test and enable independent quote and calendar connections. Compatible provider responses are required. |
+| Admin → Platform integration / Payment integration / Analytics integration | Store provider identifiers and public configuration. Saving settings alone does not implement a new provider or enable transactions. |
+| Admin → Referral commissions | Configure the reward and qualification milestone. Review eligible commissions. |
+| Back Office → New Registration | Invite a client and manage registration decisions. Click Edit details for eligible clients. |
+| Back Office → Client records | Choose a client. Open Edit details or Profile to correct name, country, phone, city, state, postal code or address. Pending or approved KYC locks name and country for these staff edits. Clients must finish invitation setup first. |
+| Back Office → Trading Account | Rename account display labels. Create accounts from Client records with the separate creation permission. Existing requests keep their original account label snapshot. |
+| Back Office → Manage signals | Create, edit or remove educational demo signals. |
+| Back Office → Introducing Broker / Promotional Banner | Review IB applications and maintain banners using IB review permission. |
+| Back Office → KYC verification / Account approvals / Funding requests / Support tickets | Use assigned review or reply actions. Financial decisions and KYC checks remain separate from record editing. |
+| Admin → Audit log | Review staff activity. Record corrections log the actor and target ID without copying private address or phone values into the log. |
+
+Changes appear on the next portal refresh. If another user has already edited a record, reload and check the current values before trying again.
+
+## Technical access
+
+Keep first administrator setup, database migrations, backups, system secrets, authentication configuration and provider development with the developer. The portal does not provide arbitrary SQL execution, password lookup, direct balance edits, altered referral history or unrestricted access to private documents.

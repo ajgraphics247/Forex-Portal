@@ -4,16 +4,16 @@ import './admin-settings.css';
 import {Mail,Save,ShieldCheck,LockKeyhole,Server,Info,Plus} from 'lucide-react';
 type Row=Record<string,any>;
 export const staffPermissions=[
- {key:'ib_review',label:'Introducing Broker review',desc:'Approve or reject IB applications and issue unique referral codes.'},
+ {key:'ib_review',label:'Introducing Broker review',desc:'Review IB applications and manage promotional banners.'},
  {key:'registration_review',label:'Registration verification',desc:'Approve or reject self-registered clients before KYC upload.'},
- {key:'client_view',label:'Client directory & preview',desc:'Read client profiles, accounts, wallets, tickets and KYC status (no document files).'},
+ {key:'client_view',label:'Client records',desc:'Edit client details and account labels. View wallets, tickets and KYC status.'},
  {key:'client_create',label:'Create clients',desc:'Invite a new client with their own email and password setup.'},
  {key:'account_create',label:'Create trading accounts',desc:'Link new Live applications or Demo accounts to an existing client.'},
  {key:'account_review',label:'Live account approvals',desc:'Approve or reject Live applications after KYC verification.'},
  {key:'kyc_review',label:'KYC verification',desc:'Access private submitted documents and approve or reject them.'},
  {key:'funding_review',label:'Funding requests',desc:'Review demo requests and live inquiries; no actual payments.'},
  {key:'support_manage',label:'Support management',desc:'Read and reply to client support tickets.'},
- {key:'signals_manage',label:'Manage demo signals',desc:'Create or remove educational signals.'}
+ {key:'signals_manage',label:'Manage demo signals',desc:'Create, edit or remove educational signals.'}
 ] as const;
 export const permissionLabel=(key:string)=>staffPermissions.find(p=>p.key===key)?.label||key;
 type IntegrationCategory='platform'|'payments'|'analytics';

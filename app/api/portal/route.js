@@ -16,9 +16,9 @@ const emailOf=v=>text(v,254).toLowerCase();
 const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const validPassword=v=>typeof v==='string'&&v.length>=12&&v.length<=128;
 const workspaceRoles={client:'client','back-office':'back_office',admin:'admin'};
-const workspaceActions={client:new Set(['profile','account','request','ticket','notifications-read','ib-apply']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client','verify-registration','review-registration','manual-verify','set-registration','ib-review','banner-save','banner-delete']),admin:new Set(['profile','admin-access','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','payment-methods','payment-method-add','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry','referral-settings','referral-review','referral-reconcile'])};
+const workspaceActions={client:new Set(['profile','account','request','ticket','notifications-read','ib-apply']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client','verify-registration','review-registration','manual-verify','set-registration','ib-review','banner-save','banner-delete','client-correction','account-rename','signal-edit']),admin:new Set(['portal-options','method-layout','profile','admin-access','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','payment-methods','payment-method-add','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry','referral-settings','referral-review','referral-reconcile'])};
 // Default to the role returned by the verified database profile; explicit legacy requests still enforce exact role.
-const capabilityForAction={'banner-save':'ib_review','banner-delete':'ib_review','request-status':'funding_review','review-live-account':'account_review','review-kyc':'kyc_review','reply':'support_manage','signal':'signals_manage','delete-signal':'signals_manage','staff-create-account':'account_create','invite-client':'client_create','verify-registration':'registration_review','review-registration':'registration_review','manual-verify':'registration_review','set-registration':'registration_review','ib-review':'ib_review'};
+const capabilityForAction={'client-correction':'client_view','account-rename':'client_view','signal-edit':'signals_manage','banner-save':'ib_review','banner-delete':'ib_review','request-status':'funding_review','review-live-account':'account_review','review-kyc':'kyc_review','reply':'support_manage','signal':'signals_manage','delete-signal':'signals_manage','staff-create-account':'account_create','invite-client':'client_create','verify-registration':'registration_review','review-registration':'registration_review','manual-verify':'registration_review','set-registration':'registration_review','ib-review':'ib_review'};
 const workspaceOf=request=>new URL(request.url).searchParams.get('workspace')||'auto';
 const workspaceAllowed=workspace=>workspace==='auto'||Object.hasOwn(workspaceRoles,workspace);
 const resolvedWorkspace=(requested,role)=>{
@@ -40,7 +40,7 @@ async function verifyWorkspaceAccess(s,workspace,profile){
  }
 }
 // Which Admin sections an action belongs to. The database enforces the same limits on writes.
-const adminSections={'banner-save':['referrals'],'banner-delete':['referrals'],'user-status':['user_management','staff_access'],'user-role':['staff_access'],'staff-permissions':['staff_access'],'save-email-template':['email_templates'],'template-test':['email_templates'],'template-category':['email_templates'],'payment-methods':['payments'],'payment-method-add':['payments'],'smtp-save':['mail_server'],'smtp-test':['mail_server'],'smtp-process':['mail_server','email_outbox'],'smtp-retry':['email_outbox'],'referral-settings':['referrals'],'referral-review':['referrals'],'referral-reconcile':['referrals']};
+const adminSections={'method-layout':['payments'],'banner-save':['referrals'],'banner-delete':['referrals'],'user-status':['user_management','staff_access'],'user-role':['staff_access'],'staff-permissions':['staff_access'],'save-email-template':['email_templates'],'template-test':['email_templates'],'template-category':['email_templates'],'payment-methods':['payments'],'payment-method-add':['payments'],'smtp-save':['mail_server'],'smtp-test':['mail_server'],'smtp-process':['mail_server','email_outbox'],'smtp-retry':['email_outbox'],'referral-settings':['referrals'],'referral-review':['referrals'],'referral-reconcile':['referrals']};
 async function getAdminAccess(s){
  const {data,error}=await s.rpc('aj_my_admin_sections');
  if(error||!Array.isArray(data?.sections))throw new SetupError('Apply Supabase migration 0020_admin_sections.sql.');
@@ -84,7 +84,8 @@ export async function GET(request){
   const requested=workspaceOf(request);
   if(!workspaceAllowed(requested))return json({error:'Invalid workspace.'},400);
   const s=await supabaseServer(request), identity=await verifiedUser(s);
-  if(!identity)return json({identity:null,profile:null});
+  const {data:portalOptions}=await s.rpc('aj_portal_options');
+  if(!identity)return json({identity:null,profile:null,portalOptions});
   const profile=await getProfile(s,identity.id);
   if(!profile)return json({error:'Your profile was not found. Ask the administrator to apply the AJ Portal database migrations.'},409);
   const workspace=resolvedWorkspace(requested,profile.role);
@@ -96,7 +97,7 @@ export async function GET(request){
   if(workspace==='back-office'&&!permissions.length)return wrongWorkspace();
   const {data:details,error:detailsError}=await s.from('aj_profile_details').select('user_id,phone,city,state_region,postal_code,address_line,referral_code,referred_by_code,updated_at').eq('user_id',profile.id).maybeSingle();
   if(detailsError||!details)throw new SetupError('Apply Supabase migration 0026_client_profile_details.sql after 0025.');
-  const result={identity:{email:profile.email,name:profile.name},profile:{...profile,details},workspace,permissions};
+  const result={portalOptions,identity:{email:profile.email,name:profile.name},profile:{...profile,details},workspace,permissions};
   result.paymentMethods=await query(s.from('aj_payment_methods').select('*').order('position'));
   if(workspace==='client'){
    const [accounts,requests,tickets,signals,kycDocuments,updates,referrals,ib]=await Promise.all([
@@ -271,7 +272,12 @@ export async function POST(request){
   if(workspace==='admin'&&action!=='profile'){
    const access=await getAdminAccess(s);
    const needed=action==='save-integration'?[data.category]:adminSections[action];
-   if(action==='admin-access'?!access.full:!needed?.some(k=>access.sections.includes(k)))return json({error:'Your Admin access does not include this section.'},403);
+   if(['admin-access','portal-options'].includes(action)?!access.full:!needed?.some(k=>access.sections.includes(k)))return json({error:'Your Admin access does not include this section.'},403);
+  }
+  if(['portal-options','method-layout','client-correction','account-rename','signal-edit'].includes(action)){
+   const {error}=await s.rpc('aj_manage_operations',{op:action,p:data});
+   if(error)return json({error:error.code==='P0001'?error.message:'Could not save. Check the fields and migration 0037.'},400);
+   return json({ok:true});
   }
   if(action==='banner-save'||action==='banner-delete'){
    if(data.id&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.id))return json({error:'Invalid banner ID.'},400);
@@ -393,7 +399,7 @@ export async function POST(request){
    return json({ok:true});
   }
   if(action==='template-category'){
-   if(!['create','move'].includes(data.operation))return json({error:'Unsupported category operation.'},400);
+   if(!['create','move','rename','delete'].includes(data.operation)||(['rename','delete'].includes(data.operation)&&(!data.id||!data.previous)))return json({error:'Unsupported category operation.'},400);
    const {error}=await s.rpc('aj_manage_template_category',{p:data});
    if(error)return json({error:error.code==='P0001'?error.message:'Unable to update categories. Check migration 0014.'},400);
    return json({ok:true});

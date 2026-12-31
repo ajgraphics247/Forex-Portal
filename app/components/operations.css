@@ -1,0 +1,38 @@
+.ops-form,.ops-form label,.ops-grid{display:grid;gap:14px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.ops-form h2{font-size:18px;font-weight:700}
+.ops-form p{color:#536783;font-size:14px;margin:5px 0 10px}
+.ops-form label{gap:7px;font-weight:600;font-size:14px;margin-top:10px}
+.ops-form input,.ops-form textarea,.ops-form select{width:100%;min-width:0;font-weight:400;font-size:16px;border:1px solid #d6e0eb;background:white;border-radius:8px;padding:10px 12px}
+.ops-form textarea{resize:vertical}
+.ops-extra{border:1px solid var(--line);border-radius:10px;padding:14px;margin:12px 0 20px}
+.ops-extra summary{font-weight:650;cursor:pointer;color:var(--blue);font-size:14px}
+.ops-extra .ops-form{max-width:640px;margin-top:12px}
+.ops-line{display:flex;gap:7px;align-items:center}
+.ops-line .btn{padding:10px;flex:none}
+.ops-message{white-space:pre-line;overflow-wrap:anywhere;display:block;margin-bottom:14px;padding:14px 16px;color:#163f7b;background:#edf5ff;border-radius:10px;border-left:3px solid var(--blue)}
+@media(min-width:800px){.ops-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Keep the portal toolbar usable across client and staff workspaces. */
+@media(max-width:900px){
+ .main-wrap .topbar .breadcrumb{display:none}
+}
+@media(max-width:500px){
+ .main-wrap .topbar:has(.staff-type-filter){height:108px;padding:0 12px 49px;gap:4px}
+ .main-wrap .topbar .staff-type-filter{position:absolute;bottom:9px;left:12px;right:12px}
+ .main-wrap .staff-type-filter select{width:100%;max-width:none}
+ .main-wrap .staff-type-filter label{display:block}
+ .main-wrap .topbar .top-actions{gap:4px}
+ .main-wrap .topbar .btn{padding:8px 10px;font-size:13px;min-height:39px}
+}
+@media(max-width:389px){
+ .main-wrap .topbar:has(.client-top-actions){height:108px;padding:0 12px 49px}
+ .main-wrap .topbar .account-switch{position:absolute;bottom:7px;left:12px;right:12px}
+ .main-wrap .topbar .account-switch button{flex:1}
+}
+
+@media(max-width:650px){
+ .workspace .client-preview-banner{display:flex;flex-direction:column;align-items:flex-start;gap:10px}
+ .workspace .client-preview-banner>svg{display:none}
+ .workspace .client-preview-banner .account-switch{margin:0;max-width:100%}
+ .workspace .client-preview-banner p{overflow-wrap:anywhere}
+ .workspace .preview-select select{width:100%;max-width:100%;min-width:0}
+}
