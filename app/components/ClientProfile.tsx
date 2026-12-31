@@ -5,7 +5,7 @@ import TradeHistory from './TradeHistory';
 const historyTitle='Trading History';
 
 type Row=Record<string,any>;
-type Props={access:boolean,reload:()=>Promise<boolean>,broker?:boolean,client:Row,accounts:Row[],requests:Row[],tickets:Row[],kyc:string,sees:{accounts:boolean,requests:boolean,tickets:boolean},close:()=>void,actions?:React.ReactNode};
+type Props={access:boolean,reload:()=>Promise<boolean>,broker?:boolean,client:Row,accounts:Row[],requests:Row[],tickets:Row[],kyc:string,sees:{accounts:boolean,requests:boolean,tickets:boolean},close:()=>void,actions:React.ReactNode};
 const money=(cents:number)=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100);
 const day=(v:unknown)=>String(v||'').slice(0,10)||'—';
 const isLive=(r:Row)=>r.account_type==='live';
