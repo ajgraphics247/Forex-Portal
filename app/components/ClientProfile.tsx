@@ -118,7 +118,7 @@ export default function ClientProfile({access,reload,broker,client,accounts,requ
     </div>
     <small>Member since: {Number.isFinite(member.valueOf())?member.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}):'—'}</small>
    </div>
-   <button className="tiny" autoFocus onClick={close}>Close</button>
+   <div className="cp-controls">{actions}<button className="tiny" autoFocus onClick={close}>Close</button></div>
   </header>
   <div className="cp-toolbar">
    <nav className="preview-nav" aria-label="Client details">{['Overview','Trading','Funding','Support',bioTitle,historyTitle].map(t=><button key={t} aria-pressed={tab===t} className={tab===t?'active':''} onClick={()=>setTab(t)}>{t}</button>)}</nav>
@@ -137,6 +137,5 @@ export default function ClientProfile({access,reload,broker,client,accounts,requ
   {tab==='Funding'&&(sees.requests?<List heads={['Request','Type','Amount','Status','Date']} rows={requests.map(r=>[r.kind,isLive(r)?'Live':'Demo',money(Number(r.amount)),r.status,day(r.created)])}/>:denied)}
   {tab==='Support'&&(sees.tickets?<List heads={['Subject','Status','Date','Reply']} rows={tickets.map(t=>[t.subject,t.status,day(t.created),t.reply||'—'])}/>:denied)}
   {tab===bioTitle&&(client.role==='client'?(access?<PersonalBio client={client} reload={reload}/>:denied):<Facts items={[['Full Name',client.name],['Email Address',client.email],['Country & City',[client.country,d.city].filter(Boolean).join(', ')],['Status',client.status]]}/>)}
-  {(tab==='Overview'||tab===bioTitle)&&actions}
  </div></div>;
 }

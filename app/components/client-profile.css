@@ -3,7 +3,8 @@
 .cp-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin:16px 0}.cp-facts dt{color:var(--muted);font-size:12px}.cp-facts dd{margin:3px 0 0;color:var(--ink);font-weight:600;overflow-wrap:anywhere}
 .cp-note{color:var(--muted);margin:16px 0}
 .client-link{background:none;border:0;padding:0;font:inherit;font-weight:700;color:var(--blue);cursor:pointer;text-align:left}.client-link:hover{text-decoration:underline}
-.cp-review{border-top:1px solid var(--line);margin-top:18px;padding-top:14px}.cp-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px}.cp-row>span:first-child,.cp-next{color:var(--muted)}.cp-next{margin-left:24px}.modal.cp{overflow-x:hidden}
+.cp-controls{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.modal.cp{overflow-x:hidden}
 .cp-overlay{grid-template-columns:minmax(0,1fr)}
 .modal.cp{height:min(720px,92dvh);padding:23px;font-size:14px}
 .cp-head h2,.cp h3{font-size:15px;font-weight:500;line-height:1.5}
@@ -28,10 +29,10 @@
 @media(max-width:640px){
  .modal-backdrop.cp-overlay{padding:8px}
  .modal.cp{padding:14px;height:96dvh;max-height:96dvh}
- .cp-head{gap:8px;position:relative}
+ .cp-head{display:grid;grid-template-columns:42px minmax(0,1fr);gap:8px}
  .cp-head .big-avatar{width:42px;height:42px;font-size:16px;flex-shrink:0}
- .cp-head h2{padding-right:58px;min-height:30px}
- .cp-head .tiny{position:absolute;right:0;top:0}
+ .cp-head h2{margin:0}
+ .cp-controls{grid-row:1;grid-column:1/-1;justify-self:end}
  .cp-toolbar .preview-nav{width:100%;gap:3px}
  .cp-toolbar .preview-nav button{flex:auto;padding:10px 3px;font-size:11px}
  .cp-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
@@ -52,7 +53,7 @@
 .bio-editor label{display:grid;gap:5px;min-width:0;color:#475569;font-weight:600;font-size:13px}
 .bio-editor :is(select,input){width:100%;min-width:0;max-width:100%;padding:10px 8px;background:white;border-radius:6px;border:1px solid #cdd8e5;color:var(--ink);font-size:14px}
 .bio-editor>div,.bio-editor label:only-of-type{grid-column:1/-1}
-.cp:has(.bio-editor)>.tiny,.cp:has(.bio-editor)>.cp-review{display:none}
+.cp:has(.bio-editor) .cp-controls button:not(:last-child){display:none}
 @media(max-width:640px){
  .personal-bio .cp-facts{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 10px}
  .bio-editor{grid-template-columns:minmax(0,1fr)}
