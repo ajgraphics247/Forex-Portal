@@ -3,7 +3,7 @@ import React,{useEffect,useState} from 'react';
 import './client-profile.css';
 
 type Row=Record<string,any>;
-type Props={client:Row,accounts:Row[],requests:Row[],tickets:Row[],kyc:string,sees:{accounts:boolean,requests:boolean,tickets:boolean},close:()=>void,actions:React.ReactNode};
+type Props={broker?:boolean,client:Row,accounts:Row[],requests:Row[],tickets:Row[],kyc:string,sees:{accounts:boolean,requests:boolean,tickets:boolean},close:()=>void,actions:React.ReactNode};
 const money=(cents:number)=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100);
 const day=(v:unknown)=>String(v||'').slice(0,10)||'—';
 const isLive=(r:Row)=>r.account_type==='live';
@@ -11,27 +11,53 @@ const denied=<p className="cp-note">Your role does not include access to this in
 const Facts=({items}:{items:[string,React.ReactNode][]})=><dl className="cp-facts">{items.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v||'Not provided'}</dd></div>)}</dl>;
 const List=({heads,rows}:{heads:string[],rows:React.ReactNode[][]})=>rows.length?<div className="tableWrap"><table className="table"><thead><tr>{heads.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={i}>{r.map((c,j)=><td key={j}>{c}</td>)}</tr>)}</tbody></table></div>:<p className="cp-note">No records yet.</p>;
 
-export default function ClientProfile({client,accounts,requests,tickets,kyc,sees,close,actions}:Props){
+export default function ClientProfile({broker,client,accounts,requests,tickets,kyc,sees,close,actions}:Props){
  const [tab,setTab]=useState('Overview');
  useEffect(()=>{const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape')close()};addEventListener('keydown',onKey);return()=>removeEventListener('keydown',onKey)},[close]);
  const d=client.details||{};
- // Same rule as the read-only preview: unassigned approved requests adjust the demo balance.
- const demo=accounts.filter(a=>!isLive(a)).reduce((n,a)=>n+Number(a.balance),0)+requests.filter(r=>!isLive(r)&&r.status==='Approved'&&!r.account_id).reduce((n,r)=>n+(r.kind==='Deposit'?1:-1)*Number(r.amount),0);
- const live=accounts.filter(isLive);
- return <div className="modal-backdrop" onClick={close}><div className="modal cp" role="dialog" aria-modal="true" aria-label={'Client profile: '+client.name} onClick={e=>e.stopPropagation()}>
-  <header className="cp-head"><div className="big-avatar">{client.name.slice(0,2).toUpperCase()}</div><div><h2>{client.name}</h2><p>{client.email}</p><p>Account: <b>{client.invite_pending?'Invitation pending':client.status}</b>, KYC: <b>{kyc}</b></p></div><button className="tiny" autoFocus onClick={close}>Close</button></header>
-  <nav className="preview-nav">{['Overview','Trading','Funding','Support','Bio'].map(t=><button key={t} className={tab===t?'active':''} onClick={()=>setTab(t)}>{t}</button>)}</nav>
+ const [live,setLive]=useState(()=>accounts.some(isLive)||!accounts.length);
+ const approved=requests.filter(r=>isLive(r)===live&&r.status==='Approved');
+ const total=(kind:string)=>approved.filter(r=>r.kind===kind).reduce((n,r)=>n+Number(r.amount),0);
+ // Account-linked approvals already update the balance. Legacy demo adjustments do not.
+ const adjustment=live?0:approved.filter(r=>!r.account_id).reduce((n,r)=>n+(r.kind==='Deposit'?1:-1)*Number(r.amount),0);
+ const balance=accounts.filter(a=>isLive(a)===live).reduce((n,a)=>n+Number(a.balance),adjustment);
+ const stats=[
+  ['Total Balance',sees.accounts?money(balance):'Restricted'],['Total Equity','—'],['Floating P/L','—'],
+  ['Total Deposits',sees.requests?money(total('Deposit')):'Restricted'],['Total Withdrawals',sees.requests?money(total('Withdrawal')):'Restricted'],['Realized P/L','—'],
+  ['Used Margin','—'],['Free Margin','—'],['Margin Level','—']
+ ];
+ const member=new Date(client.created);
+ const role=client.role!=='client'?(client.role==='admin'?'Admin':'Back Office'):broker?'Introducing Broker':broker===false?'Retail Trader':'Client';
+ const table=sees.accounts?<List heads={['Account','Type','Balance','Status']} rows={accounts.map(a=>[<b key="a">{a.label}</b>,isLive(a)?'Live':'Demo',money(Number(a.balance)),a.status==='Reviewed'?'Awaiting approval':a.status||'Ready'])}/>:denied;
+ return <div className="modal-backdrop cp-overlay" onClick={close}><div className="modal cp" role="dialog" aria-modal="true" aria-label={'Client profile: '+client.name} onClick={e=>e.stopPropagation()}>
+  <header className="cp-head">
+   <div className="big-avatar" aria-hidden="true">{Array.from(String(client.name||client.email)).slice(0,2).join('').toUpperCase()}</div>
+   <div><h2>{client.name}</h2><p>{client.email}</p>
+    <div className="cp-badges">
+     <span className={client.status==='active'&&!client.invite_pending?'good':''}>{client.invite_pending?'Invitation pending':client.status}</span>
+     <span className={kyc==='Verified'?'good':kyc==='Rejected'?'bad':''}>KYC {kyc}</span>
+     <span>{role}</span>
+    </div>
+    <small>Member since: {Number.isFinite(member.valueOf())?member.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}):'—'}</small>
+   </div>
+   <button className="tiny" autoFocus onClick={close}>Close</button>
+  </header>
+  <div className="cp-toolbar">
+   <nav className="preview-nav" aria-label="Client details">{['Overview','Trading','Funding','Support','Bio'].map(t=><button key={t} aria-pressed={tab===t} className={tab===t?'active':''} onClick={()=>setTab(t)}>{t}</button>)}</nav>
+   {tab==='Overview'&&(sees.accounts||sees.requests)&&<select aria-label="Balance and funding scope" value={live?'live':'demo'} onChange={e=>setLive(e.target.value==='live')}><option value="live">Live totals</option><option value="demo">Demo totals</option></select>}
+  </div>
   {tab==='Overview'&&<>
-   <Facts items={[['Demo balance (virtual)',sees.accounts?money(demo):'No access'],['Live balance',sees.accounts?money(0)+' (not funded)':'No access'],['Live accounts approved',sees.accounts?String(live.filter(a=>a.status==='Approved').length):'No access'],['Pending requests',sees.requests?String(requests.filter(r=>r.status==='Pending').length):'No access'],['Open tickets',sees.tickets?String(tickets.filter(t=>t.status==='Open').length):'No access'],['Registered',day(client.created)]]}/>
-   <h3>Trading accounts</h3>{sees.accounts?<List heads={['Account','Type','Balance','Status']} rows={accounts.map(a=>[<b key="a">{a.label}</b>,isLive(a)?'Live':'Demo',money(isLive(a)?0:Number(a.balance)),a.status==='Reviewed'?'Awaiting approval':a.status||'Ready'])}/>:denied}
-   {actions}
+   <dl className="cp-stats">{stats.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+   <h3>Trading accounts</h3>{table}
+   <p className="cp-note">{!live&&'Demo funds are virtual. '}Totals include approved funding only. A dash means trading data is unavailable.</p>
   </>}
   {tab==='Trading'&&<>
-   <p className="cp-note" role="note"><b>Not real data.</b> MT4 and MT5 are not connected yet, so trades, equity, profit and loss are blank.</p>
-   <Facts items={[['Open trades','—'],['Closed trades','—'],['Equity','—'],['Total profit','—'],['Total loss','—'],['Net profit / loss','—']]}/>
+   <h3>Trading accounts</h3>{table}
+   <p className="cp-note">MT4 and MT5 are not connected. Trade history, profit and margin data are unavailable.</p>
   </>}
   {tab==='Funding'&&(sees.requests?<List heads={['Request','Type','Amount','Status','Date']} rows={requests.map(r=>[r.kind,isLive(r)?'Live':'Demo',money(Number(r.amount)),r.status,day(r.created)])}/>:denied)}
   {tab==='Support'&&(sees.tickets?<List heads={['Subject','Status','Date','Reply']} rows={tickets.map(t=>[t.subject,t.status,day(t.created),t.reply||'—'])}/>:denied)}
   {tab==='Bio'&&<Facts items={[['Full name',client.name],['Email',client.email],['Phone',d.phone],['Country',client.country],['City',d.city],['State / province',d.state_region],['Postal code',d.postal_code],['Street address',d.address_line],['Email verified',client.email_verified?'Yes':'No'],['Registration',client.registration_status]]}/>}
+  {(tab==='Overview'||tab==='Bio')&&actions}
  </div></div>;
 }
