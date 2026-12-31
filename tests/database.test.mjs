@@ -1100,3 +1100,19 @@ test('IB approval is required for code issuance, referral attribution and commis
  await as(reviewer);await assert.rejects(()=>result('select public.aj_admin_referrals()'),/permission/);
  await owner();assert.equal((await result('select count(*)::int as n from public.aj_profile_details where referral_code is not null'))[0].n,1);
 });
+
+test('Market data source switches require platform administrator access',async()=>{
+ await owner();
+ await pg.exec(await readFile(new URL('../supabase/migrations/0035_market_data.sql',import.meta.url),'utf8'));
+ await as(admin);
+ assert.equal((await result('select public.aj_market_access() as v'))[0].v.manage,true);
+ await result("select public.aj_set_market_source('quotes',true)");
+ await as(one);
+ await assert.rejects(()=>result("select public.aj_set_market_source('calendar',true)"),/administrator/);
+ await assert.rejects(()=>result('select * from public.aj_market_sources'),/permission/);
+ await as(admin);
+ const config=(await result('select public.aj_market_access() as v'))[0].v;
+ assert.equal(config.quotes,true);
+ assert.equal(config.calendar,false);
+ await result("select public.aj_set_market_source('quotes',false)");
+});

@@ -306,7 +306,7 @@ After Vercel gives you a deployment URL, open the Supabase project's Authenticat
 - In Demo mode, clients still create $10,000 virtual accounts and submit simulated funding requests.
 - In Live Account mode, an email-confirmed client may submit a named live account application. It starts Pending with a zero balance. Back Office → Account approvals can approve or reject pending Live applications. Approval requires both KYC documents to be approved. Approved or previously Reviewed describes an onboarding decision, **not** an activated brokerage account.
 - After KYC and Live Account approval, the client can submit deposit/withdrawal inquiries with an amount. Back Office can mark them Reviewed or Rejected, never Approved or paid. The database prevents any nonzero live balances or completed live payment states.
-- Market Watch and Economic Calendar use TradingView. Trading signals remain educational. Funding and broker execution remain disconnected.
+- Market Watch and Economic Calendar use native portal components. Trading signals remain educational. Funding and broker execution remain disconnected.
 - The administrator can switch to Back Office for live account/funding operations, then switch to Admin for access control and audit. Back Office staff cannot enter Admin.
 
 ## 8. Manual KYC document workflow
@@ -387,8 +387,31 @@ Apply `supabase/migrations/0032_promotional_banners.sql` after 0031 before deplo
 Apply migration 0033 after 0032 to move banner management to Back Office staff with IB review permission.
 
 ### Client market data
-The client dashboard, Market watch, Economic calendar and staff client preview use TradingView frames. No new API keys or database migrations are needed. If you configure a Content Security Policy, allow https://www.tradingview-widget.com in frame-src. Keep the attribution links visible. Each browser contacts TradingView directly, so its network and privacy settings can affect availability.
 
-Market watch covers OANDA EUR/USD, GBP/USD, USD/JPY, XAU/USD and NAS100USD plus Coinbase BTC/USD. Search filters this list locally. The calendar covers selected economies across all impact levels. The provider controls release times and updates. The frames cannot verify individual quote freshness or event availability from the portal. For a blank or stale display, use Reload or the provider link. No simulated prices or events are substituted.
+1. Run supabase/migrations/0035_market_data.sql after migration 0034 in the Supabase SQL editor. Deploy this project to Vercel. No new keys are needed for free data.
+2. Open the dashboard, Market watch and Economic calendar. Check the date on each price. The calendar defaults to the next 30 days in the browser time zone.
+3. Open Admin → Market data with Platform integration permission to manage the two feeds independently.
 
-After deployment, check both account modes and the client preview. Compare an open instrument with its matching TradingView source, check the next release and its time zone, then search for gold and clear the search. These displays do not affect balances or orders.
+Free data uses Frankfurter v2 blended daily rates for nine instruments. Gold and Bitcoin can lag forex. There is no free NAS100 quote in this setup. Prices invert USD-base quotes where needed. Change compares the last two observations and the chart covers up to 15 calendar dates. The calendar merges BLS and BEA US release schedules. It does not supply forecasts or actual figures. There are no broker trading actions.
+
+Upstreams are fetched server-side. See https://frankfurter.dev/ and the schedules at https://www.bls.gov/schedule/news_release/ and https://www.bea.gov/news/schedule. Free results are cached for 15 minutes per warm server instance. Clients check every five minutes. Refresh requests the latest cached data. No synthetic data replaces a failed request.
+
+#### Optional live connection
+
+Use an HTTPS data provider authorized for client display, or a server adapter that returns the JSON below. For APIs with other formats or authentication, translate them on the server before connecting. Do not place API keys in the URL, public environment variables, or frontend code.
+
+1. Set MARKET_QUOTES_URL and/or MARKET_CALENDAR_URL in the Vercel server environment. For bearer authentication, add MARKET_QUOTES_KEY and/or MARKET_CALENDAR_KEY. Redeploy. Endpoints are fixed by the operator. The browser never submits destination URLs or credentials.
+2. In Admin → Market data verify the host, use Test connection and then Enable external API for each desired feed. Activation validates the format again. Use free data switches back without deleting the environment settings.
+3. Each endpoint receives an HTTPS GET with optional Authorization bearer token. Return JSON directly without redirects, within 8.5 seconds and 3 MB. Limit each array to 2,000 items. Examples below illustrate the schema only. Use current, timezone-qualified timestamps.
+
+Quotes example
+
+    {"quotes":[{"symbol":"EUR/USD","name":"Euro / US Dollar","price":1.08,"previous":1.07,"asOf":"2026-12-31T11:05:00Z","history":[1.07,1.08]}]}
+
+Send positive numeric prices, optional previous close and optional chronological numeric history. Quotes more than five days old or more than one minute ahead fail validation. The external source replaces the whole list. Include NAS100 here if licensed. Clients poll every 20 seconds with a 15-second per-instance cache. This is polling, not tick streaming.
+
+Calendar example
+
+    {"calendar":[{"time":"2027-01-12T13:30:00Z","country":"US","currency":"USD","title":"Economic release"}]}
+
+Send at least one upcoming release with UTC or offset timestamps and uppercase two-letter country and three-letter currency codes. Polling and cache interval are five minutes. An unavailable or invalid external feed triggers a visibly labeled fallback to the free feed. On total failure the client labels previously loaded data or shows a retry message. Review your provider quotas for multiple Vercel instances.
