@@ -72,7 +72,7 @@
  .main-wrap:has(.bn) .topbar .btn{padding:8px 10px;font-size:13px;min-height:39px}
 }
 @media(max-width:389px){
- .main-wrap:has(.bn) .topbar:has(.client-top-actions){height:108px;padding:0 12px 49px}
- .main-wrap:has(.bn) .topbar .account-switch{position:absolute;bottom:7px;left:12px;right:12px}
- .main-wrap:has(.bn) .topbar .account-switch button{flex:1}
+ .main-wrap:has(.bn,.market-feed) .topbar:has(.client-top-actions){height:108px;padding:0 12px 49px}
+ .main-wrap:has(.bn,.market-feed) .topbar .account-switch{position:absolute;bottom:7px;left:12px;right:12px}
+ .main-wrap:has(.bn,.market-feed) .topbar .account-switch button{flex:1}
 }

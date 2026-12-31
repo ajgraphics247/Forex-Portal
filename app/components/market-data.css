@@ -1,0 +1,15 @@
+.market-feed{width:100%;min-width:0}
+.market-feed iframe{display:block;width:100%;max-width:100%;border:0;border-radius:9px;background:#f6f9fc}
+.market-tools,.market-tools a,.market-tools button{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.market-tools{justify-content:space-between;padding-top:10px;font-size:13px;font-weight:600}
+.market-tools a{color:var(--blue);min-height:40px}
+.market-tools a:hover{text-decoration:underline}
+.market-tools button{border:1px solid var(--line);padding:8px 12px;border-radius:8px;background:white;min-height:40px;color:var(--navy)}
+.market-tools button:hover{background:var(--bg)}
+.market-status{padding:10px 0;color:#506480;font-size:14px}
+@media(max-width:640px){
+ .panel:has(>.market-feed){padding:12px 8px}
+ .panel:has(>.market-feed) .panel-head{display:grid;grid-template-columns:minmax(0,1fr);padding:0 5px}
+ .panel:has(>.market-feed) .search,.panel:has(>.market-feed) .search input{min-width:0;width:100%}
+ .market-tools{font-size:12px}
+}

@@ -306,7 +306,7 @@ After Vercel gives you a deployment URL, open the Supabase project's Authenticat
 - In Demo mode, clients still create $10,000 virtual accounts and submit simulated funding requests.
 - In Live Account mode, an email-confirmed client may submit a named live account application. It starts Pending with a zero balance. Back Office → Account approvals can approve or reject pending Live applications. Approval requires both KYC documents to be approved. Approved or previously Reviewed describes an onboarding decision, **not** an activated brokerage account.
 - After KYC and Live Account approval, the client can submit deposit/withdrawal inquiries with an amount. Back Office can mark them Reviewed or Rejected, never Approved or paid. The database prevents any nonzero live balances or completed live payment states.
-- All market prices and signals are sample content. Manual KYC is provided; automated identity checks, affiliate commissions, actual funding, trade execution and live pricing remain disconnected.
+- Market Watch and Economic Calendar use TradingView. Trading signals remain educational. Funding and broker execution remain disconnected.
 - The administrator can switch to Back Office for live account/funding operations, then switch to Admin for access control and audit. Back Office staff cannot enter Admin.
 
 ## 8. Manual KYC document workflow
@@ -385,3 +385,10 @@ Official documentation:
 Apply `supabase/migrations/0032_promotional_banners.sql` after 0031 before deploying. Admins with Referral commissions access can manage banner titles, HTTPS image URLs and visibility. Approved IBs with a shareable referral link can copy personalized HTML embeds or their referral link. Images must be hosted separately. Existing referral attribution is unchanged.
 
 Apply migration 0033 after 0032 to move banner management to Back Office staff with IB review permission.
+
+### Client market data
+The client dashboard, Market watch, Economic calendar and staff client preview use TradingView frames. No new API keys or database migrations are needed. If you configure a Content Security Policy, allow https://www.tradingview-widget.com in frame-src. Keep the attribution links visible. Each browser contacts TradingView directly, so its network and privacy settings can affect availability.
+
+Market watch covers OANDA EUR/USD, GBP/USD, USD/JPY, XAU/USD and NAS100USD plus Coinbase BTC/USD. Search filters this list locally. The calendar covers selected economies across all impact levels. The provider controls release times and updates. The frames cannot verify individual quote freshness or event availability from the portal. For a blank or stale display, use Reload or the provider link. No simulated prices or events are substituted.
+
+After deployment, check both account modes and the client preview. Compare an open instrument with its matching TradingView source, check the next release and its time zone, then search for gold and clear the search. These displays do not affect balances or orders.
