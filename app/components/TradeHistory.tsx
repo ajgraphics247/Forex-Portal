@@ -51,7 +51,7 @@ function Analytics({rows}:{rows:Row[]}){
 }
 export default function TradeHistory({id,accounts}:{id:string,accounts:Row[]}){
  const [data,setData]=useState<Row|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const [retry,setRetry]=useState(0),[busy,setBusy]=useState(false),[page,setPage]=useState(0);
+ const [retry,setRetry]=useState(0),[busy,setBusy]=useState(false);
  const [show,setShow]=useState(false),[destination,setDestination]=useState('');
  const initial=accounts.some(a=>a.account_type==='live'&&a.status==='Approved')?'live':'demo';
  const [account,setAccount]=useState(initial),[symbol,setSymbol]=useState(''),[status,setStatus]=useState(''),[from,setFrom]=useState(''),[to,setTo]=useState('');
@@ -65,8 +65,10 @@ export default function TradeHistory({id,accounts}:{id:string,accounts:Row[]}){
  const ids=new Set(accounts.filter(a=>a.id===account||a.account_type===account).map(a=>a.id));
  const symbols=Array.from(new Set<string>(data.rows.filter((r:Row)=>ids.has(r.account_id)).map((r:Row)=>r.symbol))).sort();
  const rows:Row[]=filterTrades(data.rows,ids,symbol,status,from,to);
+ // The trade RPC returns newest activity first. Keep all matches for analytics.
+ const latest=rows.slice(0,4);
  const eligible=accounts.filter(a=>a.account_type==='live'?a.status==='Approved':a.status==='Ready');
- function reset(next:string){setAccount(next);setSymbol('');setFrom('');setTo('');setStatus('');setPage(0)}
+ function reset(next:string){setAccount(next);setSymbol('');setFrom('');setTo('');setStatus('')}
  async function upload(e:React.FormEvent<HTMLFormElement>){
   e.preventDefault();setError('');setNotice('');setBusy(true);
   try{
@@ -87,21 +89,20 @@ export default function TradeHistory({id,accounts}:{id:string,accounts:Row[]}){
    <input aria-label="CSV report" required type="file" accept=".csv" name="file"/><button className="tiny" disabled={busy}>{busy?'Importing…':'Review import'}</button></>:<p>No approved live or ready demo accounts.</p>}
   </form>}
   {error&&<p role="alert" className="error">{error}</p>}{notice&&<p role="status">{notice}</p>}
-  <div className="th-filters" onChange={()=>setPage(0)}>
+  <div className="th-filters">
    <label>Trading account<select value={account} onChange={e=>{setAccount(e.target.value);setSymbol('')}}><option value="live">All live accounts</option><option value="demo">All demo accounts</option>{accounts.map(a=><option value={a.id} key={a.id}>{label(a)}</option>)}</select></label>
    <label>Symbol<select value={symbol} onChange={e=>setSymbol(e.target.value)}><option value="">All symbols</option>{symbols.map(s=><option key={s}>{s}</option>)}</select></label>
    <label>Status<select value={status} onChange={e=>setStatus(e.target.value)}><option value="">All trades</option><option>Open</option><option>Closed</option></select></label>
    <label>From<input type="date" value={from} max={to} onChange={e=>setFrom(e.target.value)}/></label>
    <label>To<input type="date" value={to} min={from} onChange={e=>setTo(e.target.value)}/></label>
   </div>
-  <div className="th-head"><small>{rows.length} trades · Imported snapshots · UTC {data.rows.length>0&&'· Updated '+stamp(data.rows.reduce((v:string,r:Row)=>r.imported>v?r.imported:v,''))}</small><button className="tiny" onClick={()=>reset(initial)}>Reset</button></div>
+  <div className="th-head"><small>{rows.length>latest.length?'Latest '+latest.length+' of ':''}{rows.length} {rows.length===1?'trade':'trades'} · Imported snapshots · UTC {data.rows.length>0&&'· Updated '+stamp(data.rows.reduce((v:string,r:Row)=>r.imported>v?r.imported:v,''))}</small><button className="tiny" onClick={()=>reset(initial)}>Reset</button></div>
   {from&&to&&from>to?<p role="alert">The end date must follow the start date.</p>:!rows.length?<p className="cp-note">{data.rows.length?'No trades match these filters.':'No trade reports imported for this client. MT4 and MT5 are not connected.'}</p>:
    <div className="th-scroll" tabIndex={0}><table><thead><tr>{['Ticket','Symbol','Type','Volume','Open Price','S/L','T/P','P/L'].map(h=><th key={h}>{h}</th>)}</tr></thead>
-    <tbody>{rows.slice(page*10,page*10+10).map(r=><React.Fragment key={r.account_id+':'+r.ticket}>
+    <tbody>{latest.map(r=><React.Fragment key={r.account_id+':'+r.ticket}>
      <tr><td>{r.ticket}</td><td><b>{r.symbol}</b></td><td>{r.side}</td><td>{r.volume}</td><td>{r.price}</td><td>{r.sl??'—'}</td><td>{r.tp??'—'}</td><td className={tone(r.pnl)}>{money(Math.round(r.pnl*100))}</td></tr>
      <tr><td colSpan={8}><b>{r.closed?'Closed':'Open'}</b> · {byId.get(r.account_id)?.label} · {stamp(r.opened)}{r.closed&&' → '+stamp(r.closed)}</td></tr>
     </React.Fragment>)}</tbody></table></div>}
-  {rows.length>10&&<div className="th-head"><button className="tiny" disabled={!page} onClick={()=>setPage(page-1)}>Previous</button>Page {page+1} of {Math.ceil(rows.length/10)}<button className="tiny" disabled={(page+1)*10>=rows.length} onClick={()=>setPage(page+1)}>Next</button></div>}
   <p className="cp-note">Dates use the close time for completed trades and the opening time for open positions. Open P/L is the last imported value.</p>
   <h3>Trading Performance &amp; Analytics</h3>
   <Analytics rows={rows}/>
