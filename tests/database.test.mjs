@@ -1217,3 +1217,33 @@ test('Branding is public, versioned, and editable only by full administrators',a
  assert.equal(clear.logo,false);assert.equal(clear.icon,false);
  await owner();
 });
+
+test('Client bio access, assignment, last sign-in, validation and status changes',async()=>{
+ await owner();
+ await pg.exec('alter table auth.users add column if not exists last_sign_in_at timestamptz');
+ const sql=await readFile(new URL('../supabase/migrations/0039_client_bio.sql',import.meta.url),'utf8');
+ await pg.exec(sql);await pg.exec(sql);
+ const id='55555555-0000-4000-8000-000000000095',agent='55555555-0000-4000-8000-000000000096';
+ for(const uid of [id,agent])await addUser(uid,uid+'@example.test','Bio Tester');
+ await pg.query('update auth.users set last_sign_in_at=now() where id=$1',[id]);
+ const bio=async(v=null)=>(await result('select public.aj_client_bio($1,$2::jsonb) as v',[id,v&&JSON.stringify(v)]))[0].v;
+ await as(null,'anon');await assert.rejects(()=>bio(),/permission/);
+ await as(id);await assert.rejects(()=>bio(),/permission/);
+ await as(admin);await action('staff-permissions',{id:agent,permissions:['client_view']});
+ await as(agent);
+ const first=await bio();assert.equal(first.status,'active');assert.ok(first.last_login);
+ const edit={previous:'active',version:first.version};
+ await assert.rejects(()=>bio({...edit,manager:id}),/active staff/);
+ await assert.rejects(()=>bio({...edit,dob:'2099-09-09'}),/birth/);
+ await assert.rejects(()=>bio({...edit,status:'blocked'}),/permission/);
+ await assert.rejects(()=>bio({...edit,risk:'Other'}),/constraint/);
+ let b=await bio({...edit,manager:agent,dob:'1990-03-04',gender:'Male',occupation:'Sales',nationality:'Pakistani',experience:'Professional',risk:'Low'});
+ assert.equal(b.manager_name,'Bio Tester');assert.equal(b.risk,'Low');
+ await assert.rejects(()=>bio(edit),/changed/);
+ await as(admin);
+ for(const status of ['blocked','inactive','suspended','active']){
+  b=await bio({previous:b.status,version:b.version,status});
+  assert.equal(b.status,status);assert.equal(b.dob,'1990-03-04');
+ }
+ assert.equal((await bio({previous:'active',version:b.version,manager:''})).manager,null);
+});

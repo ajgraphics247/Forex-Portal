@@ -16,9 +16,9 @@ const emailOf=v=>text(v,254).toLowerCase();
 const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const validPassword=v=>typeof v==='string'&&v.length>=12&&v.length<=128;
 const workspaceRoles={client:'client','back-office':'back_office',admin:'admin'};
-const workspaceActions={client:new Set(['profile','account','request','ticket','notifications-read','ib-apply']),'back-office':new Set(['profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client','verify-registration','review-registration','manual-verify','set-registration','ib-review','banner-save','banner-delete','client-correction','account-rename','signal-edit']),admin:new Set(['portal-options','method-layout','profile','admin-access','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','payment-methods','payment-method-add','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry','referral-settings','referral-review','referral-reconcile'])};
+const workspaceActions={client:new Set(['profile','account','request','ticket','notifications-read','ib-apply']),'back-office':new Set(['client-bio','profile','request-status','review-live-account','review-kyc','reply','signal','delete-signal','staff-create-account','invite-client','verify-registration','review-registration','manual-verify','set-registration','ib-review','banner-save','banner-delete','client-correction','account-rename','signal-edit']),admin:new Set(['portal-options','method-layout','profile','admin-access','user-status','user-role','staff-permissions','save-email-template','template-test','template-category','payment-methods','payment-method-add','save-integration','smtp-save','smtp-test','smtp-process','smtp-retry','referral-settings','referral-review','referral-reconcile'])};
 // Default to the role returned by the verified database profile; explicit legacy requests still enforce exact role.
-const capabilityForAction={'client-correction':'client_view','account-rename':'client_view','signal-edit':'signals_manage','banner-save':'ib_review','banner-delete':'ib_review','request-status':'funding_review','review-live-account':'account_review','review-kyc':'kyc_review','reply':'support_manage','signal':'signals_manage','delete-signal':'signals_manage','staff-create-account':'account_create','invite-client':'client_create','verify-registration':'registration_review','review-registration':'registration_review','manual-verify':'registration_review','set-registration':'registration_review','ib-review':'ib_review'};
+const capabilityForAction={'client-bio':'client_view','client-correction':'client_view','account-rename':'client_view','signal-edit':'signals_manage','banner-save':'ib_review','banner-delete':'ib_review','request-status':'funding_review','review-live-account':'account_review','review-kyc':'kyc_review','reply':'support_manage','signal':'signals_manage','delete-signal':'signals_manage','staff-create-account':'account_create','invite-client':'client_create','verify-registration':'registration_review','review-registration':'registration_review','manual-verify':'registration_review','set-registration':'registration_review','ib-review':'ib_review'};
 const workspaceOf=request=>new URL(request.url).searchParams.get('workspace')||'auto';
 const workspaceAllowed=workspace=>workspace==='auto'||Object.hasOwn(workspaceRoles,workspace);
 const resolvedWorkspace=(requested,role)=>{
@@ -239,7 +239,7 @@ export async function POST(request){
    const {data:logged,error}=await s.auth.signInWithPassword({email,password});
    if(error)return json({error:error.code==='email_not_confirmed'?'Please confirm your email before signing in.':error.status===429?'Too many attempts. Try again later.':'Incorrect email or password, or account unavailable.'},error.status===429?429:401);
    const profile=await getProfile(s,logged.user.id);
-   if(!profile||profile.status!=='active'){await s.auth.signOut({scope:'local'});return json({error:profile?'This account has been suspended.':'Your profile is missing; please contact the portal administrator.'},403)}
+   if(!profile||profile.status!=='active'){await s.auth.signOut({scope:'local'});return json({error:profile?'This account is '+profile.status+'. Contact support.':'Your profile is missing; please contact the portal administrator.'},403)}
    const workspace=resolvedWorkspace(requested,profile.role);
    if(!workspace){await s.auth.signOut({scope:'local'});return wrongWorkspace()}
    await verifyWorkspaceAccess(s,workspace,profile);
@@ -273,6 +273,12 @@ export async function POST(request){
    const access=await getAdminAccess(s);
    const needed=action==='save-integration'?[data.category]:adminSections[action];
    if(['admin-access','portal-options'].includes(action)?!access.full:!needed?.some(k=>access.sections.includes(k)))return json({error:'Your Admin access does not include this section.'},403);
+  }
+  if(action==='client-bio'){
+   const {data:bio,error}=await s.rpc('aj_client_bio',{target:data.id,changes:data.changes??null});
+   if(error)return json({error:error.code==='P0001'?error.message:error.code==='PGRST202'?'Install migration 0039 to enable personal information.':'Check the client information and try again.'},400);
+   if(data.changes?.status&&data.changes.previous!==bio.status)scheduleMail(data.id);
+   return json({bio});
   }
   if(['portal-options','method-layout','client-correction','account-rename','signal-edit'].includes(action)){
    const {error}=await s.rpc('aj_manage_operations',{op:action,p:data});

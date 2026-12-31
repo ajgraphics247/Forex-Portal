@@ -3,7 +3,7 @@ import React,{useEffect,useState} from 'react';
 import './client-profile.css';
 
 type Row=Record<string,any>;
-type Props={broker?:boolean,client:Row,accounts:Row[],requests:Row[],tickets:Row[],kyc:string,sees:{accounts:boolean,requests:boolean,tickets:boolean},close:()=>void,actions:React.ReactNode};
+type Props={access:boolean,reload:()=>Promise<boolean>,broker?:boolean,client:Row,accounts:Row[],requests:Row[],tickets:Row[],kyc:string,sees:{accounts:boolean,requests:boolean,tickets:boolean},close:()=>void,actions:React.ReactNode};
 const money=(cents:number)=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100);
 const day=(v:unknown)=>String(v||'').slice(0,10)||'—';
 const isLive=(r:Row)=>r.account_type==='live';
@@ -11,7 +11,83 @@ const denied=<p className="cp-note">Your role does not include access to this in
 const Facts=({items}:{items:[string,React.ReactNode][]})=><dl className="cp-facts">{items.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v||'Not provided'}</dd></div>)}</dl>;
 const List=({heads,rows}:{heads:string[],rows:React.ReactNode[][]})=>rows.length?<div className="tableWrap"><table className="table"><thead><tr>{heads.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={i}>{r.map((c,j)=><td key={j}>{c}</td>)}</tr>)}</tbody></table></div>:<p className="cp-note">No records yet.</p>;
 
-export default function ClientProfile({broker,client,accounts,requests,tickets,kyc,sees,close,actions}:Props){
+const bioTitle='Personal Information & Bio';
+const titleCase=(s:string)=>s.charAt(0).toUpperCase()+s.slice(1);
+async function requestBio(id:string,changes?:Row){
+ const res=await fetch('/api/portal?workspace=back-office',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'client-bio',id,changes})});
+ const data=await res.json();
+ if(!res.ok||!data.bio)throw Error(data.error||'Unable to load client information.');
+ return data.bio;
+}
+
+function PersonalBio({client,reload}:{client:Row,reload:Props['reload']}){
+ const [bio,setBio]=useState<Row|null>(null),[mode,setMode]=useState(''),[busy,setBusy]=useState(false);
+ const [error,setError]=useState(''),[notice,setNotice]=useState(''),[retry,setRetry]=useState(0);
+ useEffect(()=>{
+  let active=true;
+  setError('');
+  requestBio(client.id).then(v=>{if(active)setBio(v)}).catch(e=>{if(active)setError(e.message)});
+  return ()=>{active=false};
+ },[client.id,retry]);
+ const d=client.details||{};
+ function changeMode(next:string){setMode(next);setNotice('');setError('')}
+ if(!bio)return error?<p role="alert">{error} <button className="tiny" onClick={()=>setRetry(n=>n+1)}>Retry</button></p>:<p role="status">Loading personal information…</p>;
+ const b=bio;
+ async function save(e:React.FormEvent<HTMLFormElement>){
+  e.preventDefault();
+  const edits=Object.fromEntries(new FormData(e.currentTarget));
+  if(edits.status&&edits.status!==b.status&&!confirm('Change client status to '+edits.status+'? '+(edits.status==='active'?'Portal access will be restored.':'This will prevent portal access.')))return;
+  setBusy(true);setError('');
+  try{
+   const result=await requestBio(client.id,{...edits,previous:b.status,version:b.version});
+   setBio(result);changeMode('');setNotice(mode==='manager'?'Account manager updated.':'Personal information saved.');
+   if(result.status!==client.status)await reload();
+  }catch(err:any){setError(err.message)}finally{setBusy(false)}
+ }
+ const options=(name:string,label:string,choices:string[])=><label>{label}<select name={name} defaultValue={b[name]||''}>
+  {name!=='status'&&<option value="">Not set</option>}
+  {choices.map(x=><option key={x} value={x}>{titleCase(x)}</option>)}
+ </select></label>;
+ const manager=<div className="bio-manager"><span>{b.manager_name||'Not assigned'}</span>
+  <button className="tiny" onClick={()=>changeMode('manager')}>{b.manager_name?'Change manager':'Assign'}</button></div>;
+ return <section className="personal-bio">
+  {error&&<p className="error" role="alert">{error}</p>}
+  {notice&&<p role="status" className="notice">{notice}</p>}
+  {mode?<form onSubmit={save} className="bio-editor">
+   {mode==='manager'?<label>Account Manager
+    <select name="manager" required={!b.manager} defaultValue={b.manager_name?b.manager:''}>
+     <option value="">{b.manager?'Remove assignment':'Choose a staff member'}</option>
+     {b.staff.map((s:Row)=><option key={s.id} value={s.id}>{s.name} · {s.email}</option>)}
+    </select>
+    {!b.staff.length&&<small>No active staff members available.</small>}
+   </label>:<>
+    <label>Date of Birth<input type="date" min="1900-01-01" max={new Date().toISOString().slice(0,10)} name="dob" defaultValue={b.dob||''}/></label>
+    <label>Gender (optional)<input name="gender" maxLength={50} defaultValue={b.gender||''}/></label>
+    <label>Nationality<input name="nationality" maxLength={80} defaultValue={b.nationality||''}/></label>
+    <label>Occupation<input name="occupation" maxLength={120} defaultValue={b.occupation||''}/></label>
+    {options('experience','Trading Experience',['Beginner','Intermediate','Professional'])}
+    {options('risk','Risk Classification',['Low','Medium','High'])}
+    {b.can_status&&options('status','Client Status',['active','inactive','suspended','blocked'])}
+   </>}
+   <div><button className="btn blue" disabled={busy}>{busy?'Saving…':mode==='manager'?'Save assignment':'Save bio'}</button>
+   <button type="button" className="btn outline" disabled={busy} onClick={()=>changeMode('')}>Cancel</button></div>
+  </form>:<>
+   <Facts items={[
+    ['Full Name',client.name],['Email Address',client.email],['Phone Number',d.phone],
+    ['Date of Birth',b.dob&&new Date(b.dob+'T00:00:00Z').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'})],
+    ['Gender (optional)',b.gender],['Nationality',b.nationality],
+    ['Country & City',[client.country,d.city].filter(Boolean).join(', ')],
+    ['Residential Address',[d.address_line,d.state_region,d.postal_code].filter(Boolean).join(', ')],
+    ['Occupation',b.occupation],['Trading Experience',b.experience],
+    ['Last Login',b.last_login?new Date(b.last_login).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'})+' (local)':'No sign-in recorded'],
+    ['Account Manager',manager],['Client Status',titleCase(b.status)],['Risk Classification',b.risk||'Not classified']
+   ]}/>
+   <button className="tiny" onClick={()=>changeMode('bio')}>Edit bio</button>
+  </>}
+ </section>;
+}
+
+export default function ClientProfile({access,reload,broker,client,accounts,requests,tickets,kyc,sees,close,actions}:Props){
  const [tab,setTab]=useState('Overview');
  useEffect(()=>{const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape')close()};addEventListener('keydown',onKey);return()=>removeEventListener('keydown',onKey)},[close]);
  const d=client.details||{};
@@ -43,7 +119,7 @@ export default function ClientProfile({broker,client,accounts,requests,tickets,k
    <button className="tiny" autoFocus onClick={close}>Close</button>
   </header>
   <div className="cp-toolbar">
-   <nav className="preview-nav" aria-label="Client details">{['Overview','Trading','Funding','Support','Bio'].map(t=><button key={t} aria-pressed={tab===t} className={tab===t?'active':''} onClick={()=>setTab(t)}>{t}</button>)}</nav>
+   <nav className="preview-nav" aria-label="Client details">{['Overview','Trading','Funding','Support',bioTitle].map(t=><button key={t} aria-pressed={tab===t} className={tab===t?'active':''} onClick={()=>setTab(t)}>{t}</button>)}</nav>
    {tab==='Overview'&&(sees.accounts||sees.requests)&&<select aria-label="Balance and funding scope" value={live?'live':'demo'} onChange={e=>setLive(e.target.value==='live')}><option value="live">Live totals</option><option value="demo">Demo totals</option></select>}
   </div>
   {tab==='Overview'&&<>
@@ -57,7 +133,7 @@ export default function ClientProfile({broker,client,accounts,requests,tickets,k
   </>}
   {tab==='Funding'&&(sees.requests?<List heads={['Request','Type','Amount','Status','Date']} rows={requests.map(r=>[r.kind,isLive(r)?'Live':'Demo',money(Number(r.amount)),r.status,day(r.created)])}/>:denied)}
   {tab==='Support'&&(sees.tickets?<List heads={['Subject','Status','Date','Reply']} rows={tickets.map(t=>[t.subject,t.status,day(t.created),t.reply||'—'])}/>:denied)}
-  {tab==='Bio'&&<Facts items={[['Full name',client.name],['Email',client.email],['Phone',d.phone],['Country',client.country],['City',d.city],['State / province',d.state_region],['Postal code',d.postal_code],['Street address',d.address_line],['Email verified',client.email_verified?'Yes':'No'],['Registration',client.registration_status]]}/>}
-  {(tab==='Overview'||tab==='Bio')&&actions}
+  {tab===bioTitle&&(client.role==='client'?(access?<PersonalBio client={client} reload={reload}/>:denied):<Facts items={[['Full Name',client.name],['Email Address',client.email],['Country & City',[client.country,d.city].filter(Boolean).join(', ')],['Status',client.status]]}/>)}
+  {(tab==='Overview'||tab===bioTitle)&&actions}
  </div></div>;
 }

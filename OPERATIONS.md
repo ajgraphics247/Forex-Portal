@@ -42,3 +42,12 @@ Changes appear on the next portal refresh. If another user has already edited a 
 ## Technical access
 
 Keep first administrator setup, database migrations, backups, system secrets, authentication configuration and provider development with the developer. The portal does not provide arbitrary SQL execution, password lookup, direct balance edits, altered referral history or unrestricted access to private documents.
+
+## Personal Information & Bio
+
+Apply migration 0039 after 0038 and deploy the updated portal once. In Back Office, click a client name or select Client details in Client records. Open Personal Information & Bio.
+
+- Client Records staff can use Edit details for the name, phone with international prefix and residence. Existing KYC restrictions still apply. Registered email comes from the existing account and Last Login shows Supabase's last sign-in in the viewer's time zone.
+- Edit bio updates birth date, optional gender, nationality, occupation, experience and risk. Risk is manually classified. No existing clients receive an automatic risk rating.
+- Use Assign or Change manager to choose an active Back Office or Admin staff member. Assignment does not grant additional access.
+- Admins with User Management and Client Records can change client status through Edit bio. Only Active permits portal access. Reactivate inactive or blocked clients before promotion to staff.
